@@ -932,6 +932,65 @@ INSERT INTO public.settings (key, value, description) VALUES
 ON CONFLICT (key) DO NOTHING;
 
 -- ============================================================
+-- TRIGGER AUTO-CREAZIONE PROFILO (auth.users → public.profiles)
+-- ============================================================
+-- Da eseguire DOPO la migrazione schema (richiede SECURITY DEFINER per bypassare RLS iniziale)
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+BEGIN
+    INSERT INTO public.profiles (id, email, full_name, role, can_finance, can_edit, can_admin, can_see, visible_fields, active)
+    VALUES (
+        NEW.id,
+        NEW.email,
+        COALESCE(NEW.raw_user_meta_data->>'full_name', ''),
+        COALESCE(NEW.raw_user_meta_data->>'role', 'collaboratore')::user_role,
+        COALESCE((NEW.raw_user_meta_data->>'can_finance')::boolean, false),
+        COALESCE((NEW.raw_user_meta_data->>'can_edit')::boolean, true),
+        COALESCE((NEW.raw_user_meta_data->>'can_admin')::boolean, false),
+        COALESCE((NEW.raw_user_meta_data->>'can_see')::text[], '{}'),
+        COALESCE((NEW.raw_user_meta_data->>'visible_fields')::jsonb, '{}'),
+        true
+    );
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+AFTER INSERT ON auth.users
+FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- ============================================================
+-- CUSTOM ACCESS TOKEN HOOK (JWT con ruolo e permessi per RLS)
+-- ============================================================
+-- Aggiunge app_metadata.role, can_finance, can_edit, can_admin al JWT
+-- Configurare in Dashboard → Authentication → Hooks → Custom Access Token Hook
+CREATE OR REPLACE FUNCTION public.custom_access_token_hook(event jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    claims jsonb := event->'claims';
+    user_role text;
+    can_fin boolean;
+    can_ed boolean;
+    can_adm boolean;
+BEGIN
+    -- Estrae ruolo e permessi dal profilo
+    SELECT role, can_finance, can_edit, can_admin
+    INTO user_role, can_fin, can_ed, can_adm
+    FROM public.profiles
+    WHERE id = (event->>'user_id')::uuid AND active;
+
+    -- Aggiunge claim custom al JWT
+    claims := jsonb_set(claims, '{app_metadata,role}', to_jsonb(user_role));
+    claims := jsonb_set(claims, '{app_metadata,can_finance}', to_jsonb(can_fin));
+    claims := jsonb_set(claims, '{app_metadata,can_edit}', to_jsonb(can_ed));
+    claims := jsonb_set(claims, '{app_metadata,can_admin}', to_jsonb(can_adm));
+
+    RETURN jsonb_build_object('claims', claims);
+END;
+$$;
+
+-- ============================================================
 -- COMMENTI PER DOCUMENTAZIONE
 -- ============================================================
 COMMENT ON SCHEMA public IS 'Schema CRM Fondazione Ampioraggio - migrazione da localStorage a PostgreSQL+RLS';
@@ -945,3 +1004,5 @@ COMMENT ON COLUMN public.documents.storage_path IS 'Path in Supabase Storage buc
 COMMENT ON TABLE public.links IS 'Collegamenti bidirezionali tra qualsiasi coppia di entità';
 COMMENT ON VIEW public.results_public IS 'Vista risultati senza economic_impact per Collaboratori';
 COMMENT ON VIEW public.users IS 'Alias compatibilità per codice legacy - mappa su profiles';
+COMMENT ON FUNCTION public.handle_new_user IS 'Trigger: crea profilo automaticamente al primo login (invito Supabase)';
+COMMENT ON FUNCTION public.custom_access_token_hook IS 'Hook JWT: aggiunge ruolo e permessi ad app_metadata per RLS';

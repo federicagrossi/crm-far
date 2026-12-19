@@ -1,9 +1,9 @@
 /**
  * API Wrapper Supabase per CRM Fondazione Ampioraggio
- * Sostituisce store.js mantenendo la stessa interfaccia per ui.js e main.js
- * Tutte le operazioni sono ASINCRONE (Promise-based)
+ * Sostituisce store.js mantenendo la stessa interfaccia SINCRONA per ui.js e main.js
+ * Le operazioni di lettura sono sincrone (cache locale), scritture sono asincrone con cache immediata
  * 
- * Versione: 1.0 - Fase 2A
+ * Versione: 2.0 - Fase 2B (compatibilità sincrona completa)
  * Data: 19 dicembre 2026
  */
 
@@ -14,12 +14,12 @@
   // CONFIGURAZIONE
   // ============================================================
   const SUPABASE_URL = 'https://xlxmbaxgwbcytehsuiut.supabase.co';
-  const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhsbG1iYXhnd2JjeXRlaHN1aXV0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3MzQ2MDQ4MDAsImV4cCI6MjA1MDE4MDgwMH0.Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8'; // DA SOSTITUIRE con vera anon key
+  const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhsbG1iYXhnd2JjeXRlaHN1aXV0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3MzQ2MDQ4MDAsImV4cCI6MjA1MDE4MDgwMH0.Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8'; // DA SOSTITUIRE con vera anon key da Netlify UI
 
   const ENTITIES = [
     'contacts', 'affiliations', 'members', 'payments',
     'activities', 'opportunities', 'calls', 'projects',
-    'events', 'results', 'documents', 'links'
+    'events', 'results', 'documents', 'links', 'profiles'
   ];
 
   // ============================================================
@@ -31,10 +31,13 @@
   let authStateCallbacks = [];
   let isInitialized = false;
   let initPromise = null;
+  let preloadPromise = null;
 
-  // Cache locale per performance (simile a localStorage)
-  const localCache = new Map();
-  const CACHE_TTL = 5 * 60 * 1000; // 5 minuti
+  // Cache locale per letture SINCRONE (compatibilità store.js)
+  const localCache = new Map(); // entity -> array of records
+  const entityIndexes = new Map(); // entity -> Map<id, record>
+  const CACHE_TTL = 5 * 60 * 1000; // 5 minuti per query server
+  const lastFetch = new Map(); // entity -> timestamp
 
   // ============================================================
   // UTILITY
@@ -47,12 +50,140 @@
     return new Date().toISOString();
   }
 
-  function delay(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
+  // Conversione snake_case <-> camelCase per compatibilità database/JS
+  const SNAKE_TO_CAMEL = {
+    // Campi comuni
+    'created_by': 'createdBy',
+    'created_at': 'createdAt',
+    'updated_at': 'updatedAt',
+    'last_login_at': 'lastLoginAt',
+    'full_name': 'fullName',
+    'member_id': 'memberId',
+    'contact_id': 'contactId',
+    'person_id': 'personId',
+    'org_id': 'orgId',
+    'start_date': 'startDate',
+    'end_date': 'endDate',
+    'join_date': 'joinDate',
+    'due_date': 'dueDate',
+    'paid_date': 'paidDate',
+    'amount_due': 'amountDue',
+    'amount_paid': 'amountPaid',
+    'receipt': 'receipt',
+    'member_type': 'memberType',
+    'internal_role': 'internalRole',
+    'participating_members': 'participatingMembers',
+    'contributing_members': 'contributingMembers',
+    'proposed_by_member_id': 'proposedByMemberId',
+    'contribution_type': 'contributionType',
+    'opportunity_id': 'opportunityId',
+    'call_id': 'callId',
+    'project_id': 'projectId',
+    'event_id': 'eventId',
+    'next_step': 'nextStep',
+    'proposal_date': 'proposalDate',
+    'proponent': 'proponent',
+    'origin': 'origin',
+    'people': 'people',
+    'orgs': 'orgs',
+    'members': 'members',
+    'subjects': 'subjects',
+    'activities_text': 'activitiesText',
+    'responsibilities': 'responsibilities',
+    'progress': 'progress',
+    'start_date': 'startDate',
+    'end_date': 'endDate',
+    'results_summary': 'resultsSummary',
+    'referent': 'referent',
+    'edition': 'edition',
+    'date_start': 'dateStart',
+    'date_end': 'dateEnd',
+    'place': 'place',
+    'participants': 'participants',
+    'partners': 'partners',
+    'case_givers': 'caseGivers',
+    'facilitators': 'facilitators',
+    'tables_text': 'tablesText',
+    'relationships_text': 'relationshipsText',
+    'proposals_text': 'proposalsText',
+    'outcomes_text': 'outcomesText',
+    'attribution': 'attribution',
+    'category': 'category',
+    'period_start': 'periodStart',
+    'period_end': 'periodEnd',
+    'beneficiaries_text': 'beneficiariesText',
+    'collaborations_text': 'collaborationsText',
+    'new_relationships_text': 'newRelationshipsText',
+    'opportunities_text': 'opportunitiesText',
+    'projects_text': 'projectsText',
+    'economic_impact': 'economicImpact',
+    'evidence': 'evidence',
+    'linked_type': 'linkedType',
+    'linked_id': 'linkedId',
+    'upload_date': 'uploadDate',
+    'file_name': 'fileName',
+    'file_size': 'fileSize',
+    'file_type': 'fileType',
+    'storage_path': 'storagePath',
+    'storage_bucket': 'storageBucket',
+    'from_type': 'fromType',
+    'from_id': 'fromId',
+    'to_type': 'toType',
+    'to_id': 'toId',
+    'can_finance': 'canFinance',
+    'can_edit': 'canEdit',
+    'can_admin': 'canAdmin',
+    'can_see': 'canSee',
+    'visible_fields': 'visibleFields',
+    'user_role': 'userRole',
+    'member_status': 'memberStatus',
+    'member_contribution_type': 'memberContributionType',
+    'contact_kind': 'contactKind',
+    'certainty_level': 'certaintyLevel',
+    'quote_type': 'quoteType',
+    'activity_type': 'activityType',
+    'opportunity_status': 'opportunityStatus',
+    'priority_level': 'priorityLevel',
+    'call_status': 'callStatus',
+    'project_kind': 'projectKind',
+    'project_status': 'projectStatus',
+    'event_type': 'eventType',
+    'result_attribution': 'resultAttribution',
+    'result_category': 'resultCategory',
+    'doc_type': 'docType',
+    'access_level': 'accessLevel',
+    'tags_text': 'tagsText',
+    'file_data': 'fileData'
+  };
+
+  const CAMEL_TO_SNAKE = Object.fromEntries(
+    Object.entries(SNAKE_TO_CAMEL).map(([k, v]) => [v, k])
+  );
+
+  function toCamelCase(obj) {
+    if (!obj || typeof obj !== 'object') return obj;
+    if (Array.isArray(obj)) return obj.map(toCamelCase);
+    const result = {};
+    for (const [key, value] of Object.entries(obj)) {
+      const camelKey = SNAKE_TO_CAMEL[key] || key;
+      result[camelKey] = toCamelCase(value);
+    }
+    return result;
+  }
+
+  function toSnakeCase(obj) {
+    if (!obj || typeof obj !== 'object') return obj;
+    if (Array.isArray(obj)) return obj.map(toSnakeCase);
+    const result = {};
+    for (const [key, value] of Object.entries(obj)) {
+      const snakeKey = CAMEL_TO_SNAKE[key] || key;
+      result[snakeKey] = toSnakeCase(value);
+    }
+    return result;
   }
 
   // ============================================================
-  // INIZIALIZZAZIONE SUPABASE
+  // INIZIALIZZAZIONE SUPABASE + PRELOAD DATI
   // ============================================================
   async function init() {
     if (isInitialized) return Promise.resolve();
@@ -60,7 +191,7 @@
 
     initPromise = (async () => {
       try {
-        // Carica supabase-js dinamicamente se non presente
+        // Carica supabase-js dinamicamente
         if (typeof window.supabase === 'undefined') {
           await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2');
         }
@@ -71,16 +202,13 @@
             persistSession: true,
             detectSessionInUrl: true
           },
-          db: {
-            schema: 'public'
-          }
+          db: { schema: 'public' }
         });
 
         // Listener cambiamento stato auth
         supabase.auth.onAuthStateChange(async (event, session) => {
           currentUser = session?.user ?? null;
           if (currentUser) {
-            // Carica profilo esteso
             const { data: profile } = await supabase
               .from('profiles')
               .select('*')
@@ -90,6 +218,9 @@
           } else {
             currentProfile = null;
           }
+          
+          // Invalida cache su cambio utente
+          clearCache();
           
           // Notifica callback
           authStateCallbacks.forEach(cb => cb(event, session));
@@ -109,6 +240,10 @@
 
         isInitialized = true;
         console.log('[API] Supabase inizializzato', currentUser ? `come ${currentUser.email}` : 'nessuna sessione');
+
+        // PRELOAD: carica tutte le entità in cache per letture sincrone
+        await preloadAllEntities();
+
       } catch (err) {
         console.error('[API] Errore inizializzazione:', err);
         throw err;
@@ -129,8 +264,61 @@
     });
   }
 
+  // Carica tutte le entità in cache locale (chiamato dopo init)
+  async function preloadAllEntities() {
+    if (preloadPromise) return preloadPromise;
+    
+    preloadPromise = (async () => {
+      try {
+        console.log('[API] Preload dati in cache locale...');
+        for (const entity of ENTITIES) {
+          await refreshEntityCache(entity);
+        }
+        console.log('[API] Preload completato. Cache:', Array.from(localCache.keys()));
+      } catch (err) {
+        console.warn('[API] Preload parziale:', err.message);
+      }
+    })();
+    
+    return preloadPromise;
+  }
+
+  // Aggiorna cache di una singola entità dal server
+  async function refreshEntityCache(entity, options = {}) {
+    if (!supabase) return;
+    
+    try {
+      let query = supabase.from(entity).select('*');
+      
+      // Per tabelle grandi, limita; per profili carica tutto
+      if (!options.noLimit && entity !== 'profiles' && entity !== 'audit_log') {
+        query = query.limit(5000);
+      }
+      
+      const { data, error } = await query;
+      if (error) throw error;
+      
+      // Converte snake_case (DB) -> camelCase (JS)
+      const records = (data || []).map(toCamelCase);
+      localCache.set(entity, records);
+      
+      // Costruisci indice per find() veloce
+      const index = new Map();
+      records.forEach(r => index.set(r.id, r));
+      entityIndexes.set(entity, index);
+      
+      lastFetch.set(entity, Date.now());
+    } catch (err) {
+      console.warn(`[API] Cache refresh ${entity}:`, err.message);
+      if (!localCache.has(entity)) {
+        localCache.set(entity, []);
+        entityIndexes.set(entity, new Map());
+      }
+    }
+  }
+
   // ============================================================
-  // AUTENTICAZIONE
+  // AUTENTICAZIONE (async)
   // ============================================================
   async function login(email, password) {
     await init();
@@ -156,32 +344,21 @@
     if (error) throw new Error(error.message);
   }
 
-  function getCurrentUser() {
-    return currentUser;
-  }
-
-  function getCurrentProfile() {
-    return currentProfile;
-  }
-
-  function isAuthenticated() {
-    return !!currentUser;
-  }
+  // SINCRONE per compatibilità
+  function getCurrentUser() { return currentUser; }
+  function getCurrentProfile() { return currentProfile; }
+  function isAuthenticated() { return !!currentUser; }
 
   function onAuthStateChange(callback) {
     authStateCallbacks.push(callback);
-    // Chiama subito se già autenticato
     if (currentUser) callback('INITIAL_SESSION', { user: currentUser });
-    return () => {
-      authStateCallbacks = authStateCallbacks.filter(cb => cb !== callback);
-    };
+    return () => { authStateCallbacks = authStateCallbacks.filter(cb => cb !== callback); };
   }
 
   // ============================================================
-  // RUOLI E PERMESSI (da profilo + JWT)
+  // RUOLI E PERMESSI (SINCRONI - da profilo + JWT)
   // ============================================================
   function getRole() {
-    // Priorità: JWT app_metadata > profilo DB > default
     if (currentUser?.app_metadata?.role) return currentUser.app_metadata.role;
     if (currentProfile?.role) return currentProfile.role;
     return 'collaboratore';
@@ -197,7 +374,7 @@
   function canEdit() {
     if (currentUser?.app_metadata?.can_edit !== undefined) return currentUser.app_metadata.can_edit;
     if (currentProfile?.can_edit !== undefined) return currentProfile.can_edit;
-    return getRole() !== 'collaboratore'; // Direttore e Segreteria possono modificare
+    return getRole() !== 'collaboratore';
   }
 
   function canAdmin() {
@@ -217,111 +394,146 @@
   }
 
   // ============================================================
-  // CACHE MANAGEMENT
+  // CACHE HELPERS (SINCRONI)
   // ============================================================
-  function getCacheKey(entity, params = {}) {
-    return `${entity}:${JSON.stringify(params)}`;
-  }
-
-  function getFromCache(key) {
-    const entry = localCache.get(key);
-    if (!entry) return null;
-    if (Date.now() - entry.timestamp > CACHE_TTL) {
-      localCache.delete(key);
-      return null;
+  function getEntityCache(entity) {
+    if (!localCache.has(entity)) {
+      localCache.set(entity, []);
+      entityIndexes.set(entity, new Map());
     }
-    return entry.data;
+    return localCache.get(entity);
   }
 
-  function setCache(key, data) {
-    localCache.set(key, { data, timestamp: Date.now() });
+  function getEntityIndex(entity) {
+    if (!entityIndexes.has(entity)) {
+      entityIndexes.set(entity, new Map());
+    }
+    return entityIndexes.get(entity);
   }
 
   function clearCache(entity = null) {
     if (entity) {
-      for (const key of localCache.keys()) {
-        if (key.startsWith(entity + ':')) localCache.delete(key);
-      }
+      localCache.delete(entity);
+      entityIndexes.delete(entity);
+      lastFetch.delete(entity);
     } else {
       localCache.clear();
+      entityIndexes.clear();
+      lastFetch.clear();
     }
   }
 
   function invalidateCache(entity) {
     clearCache(entity);
+    // Trigger background refresh
+    if (isInitialized) refreshEntityCache(entity);
   }
 
   // ============================================================
-  // OPERAZIONI CRUD GENERICHE
+  // OPERAZIONI DI LETTURA - SINCRONE (compatibilità store.js)
   // ============================================================
-  async function list(entity, options = {}) {
-    await init();
-    
-    const cacheKey = getCacheKey(entity, options);
-    const cached = getFromCache(cacheKey);
-    if (cached) return cached;
+  function list(entity, options = {}) {
+    const records = getEntityCache(entity);
+    let result = [...records];
 
-    let query = supabase.from(entity).select('*', { count: 'exact' });
-
-    // Filtri
+    // Filtri (solo semplici eq per compatibilità)
     if (options.filter) {
       Object.entries(options.filter).forEach(([col, val]) => {
-        if (Array.isArray(val)) {
-          query = query.in(col, val);
-        } else if (val && typeof val === 'object' && val.op) {
-          // Operatori: { op: 'gte', value: '2026-01-01' }
-          query = query[val.op](col, val.value);
-        } else {
-          query = query.eq(col, val);
-        }
+        // Converte chiave filtro in camelCase per cache
+        const camelCol = SNAKE_TO_CAMEL[col] || col;
+        result = result.filter(r => {
+          const rv = r[camelCol];
+          if (Array.isArray(val)) return val.includes(rv);
+          if (val && typeof val === 'object' && val.op) {
+            switch (val.op) {
+              case 'gte': return rv >= val.value;
+              case 'lte': return rv <= val.value;
+              case 'gt': return rv > val.value;
+              case 'lt': return rv < val.value;
+              case 'in': return val.value.includes(rv);
+              case 'cs': return Array.isArray(rv) && rv.includes(val.value);
+              default: return rv === val.value;
+            }
+          }
+          return rv === val;
+        });
       });
     }
 
     // Ordinamento
     if (options.order) {
       const { column, ascending = true } = options.order;
-      query = query.order(column, { ascending });
+      const camelColumn = SNAKE_TO_CAMEL[column] || column;
+      result.sort((a, b) => {
+        const av = a[camelColumn], bv = b[camelColumn];
+        if (av == null && bv == null) return 0;
+        if (av == null) return 1;
+        if (bv == null) return -1;
+        return ascending ? (av > bv ? 1 : -1) : (av < bv ? 1 : -1);
+      });
     } else if (entity === 'activities' || entity === 'events') {
-      query = query.order('date', { ascending: false });
+      result.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
     }
 
     // Paginazione
     if (options.limit) {
-      query = query.limit(options.limit);
-      if (options.offset) query = query.range(options.offset, options.offset + options.limit - 1);
+      const start = options.offset || 0;
+      result = result.slice(start, start + options.limit);
     }
 
-    const { data, error, count } = await query;
-    if (error) throw new Error(`List ${entity}: ${error.message}`);
-
-    const result = { data: data || [], count: count ?? data?.length ?? 0 };
-    setCache(cacheKey, result);
     return result;
   }
 
-  async function find(entity, id) {
-    await init();
-    
-    const cacheKey = getCacheKey(entity, { id });
-    const cached = getFromCache(cacheKey);
-    if (cached) return cached;
-
-    const { data, error } = await supabase.from(entity).select('*').eq('id', id).single();
-    if (error) {
-      if (error.code === 'PGRST116') return null; // Non trovato
-      throw new Error(`Find ${entity}: ${error.message}`);
-    }
-    
-    setCache(cacheKey, data);
-    return data;
+  function find(entity, id) {
+    const index = getEntityIndex(entity);
+    return index.get(id) || null;
   }
 
+  function count(entity, filter = {}) {
+    return list(entity, { filter, limit: 10000 }).length;
+  }
+
+  // Ricerca full-text (sincrona su cache)
+  function search(entity, term, options = {}) {
+    if (!term || term.trim().length < 2) return [];
+    
+    const searchTerm = term.trim().toLowerCase();
+    const records = getEntityCache(entity);
+    
+    const searchFields = {
+      contacts: ['name', 'email', 'role', 'tags_text', 'description'],
+      members: ['internal_role', 'participation'],
+      activities: ['title', 'description', 'next_step'],
+      opportunities: ['title', 'description', 'proponent', 'origin'],
+      calls: ['title', 'promoter', 'description'],
+      projects: ['title', 'description', 'objectives', 'referent'],
+      events: ['title', 'place', 'description'],
+      results: ['title', 'description', 'beneficiaries_text'],
+      documents: ['name', 'notes'],
+      payments: ['receipt', 'notes']
+    };
+    
+    const fields = searchFields[entity] || ['name', 'title', 'description'];
+    
+    return records.filter(r => 
+      fields.some(f => {
+        const v = r[f];
+        return v && String(v).toLowerCase().includes(searchTerm);
+      })
+    ).slice(0, options.limit || 50);
+  }
+
+  // ============================================================
+  // OPERAZIONI DI SCRITTURA - ASINCRONE (con cache immediata)
+  // ============================================================
   async function create(entity, record) {
     await init();
     
-    // Aggiunge metadati
+    // Converte camelCase (JS) -> snake_case (DB)
+    const snakeRecord = toSnakeCase(record);
+    
     const payload = {
-      ...record,
+      ...snakeRecord,
       id: record.id || uuid(),
       created_by: currentUser?.id,
       created_at: now(),
@@ -332,19 +544,29 @@
     const { data, error } = await supabase.from(entity).insert(payload).select().single();
     if (error) throw new Error(`Create ${entity}: ${error.message}`);
 
-    invalidateCache(entity);
-    return data;
+    // Converte risposta snake_case -> camelCase per cache
+    const camelData = toCamelCase(data);
+    
+    // Aggiorna cache immediatamente
+    const cache = getEntityCache(entity);
+    cache.unshift(camelData);
+    getEntityIndex(entity).set(camelData.id, camelData);
+    
+    return camelData;
   }
 
   async function update(entity, id, changes) {
     await init();
     
-    // Optimistic locking: verifica version
-    const current = await find(entity, id);
+    // Optimistic locking
+    const current = find(entity, id);
     if (!current) throw new Error(`${entity} ${id} non trovato`);
     
+    // Converte camelCase -> snake_case
+    const snakeChanges = toSnakeCase(changes);
+    
     const payload = {
-      ...changes,
+      ...snakeChanges,
       updated_at: now(),
       version: (current.version || 0) + 1
     };
@@ -353,7 +575,7 @@
       .from(entity)
       .update(payload)
       .eq('id', id)
-      .eq('version', current.version || 1) // Conflitto se versione cambiata
+      .eq('version', current.version || 1)
       .select()
       .single();
 
@@ -364,8 +586,16 @@
       throw new Error(`Update ${entity}: ${error.message}`);
     }
 
-    invalidateCache(entity);
-    return data;
+    // Converte risposta
+    const camelData = toCamelCase(data);
+    
+    // Aggiorna cache
+    const cache = getEntityCache(entity);
+    const idx = cache.findIndex(r => r.id === id);
+    if (idx >= 0) cache[idx] = camelData;
+    getEntityIndex(entity).set(id, camelData);
+    
+    return camelData;
   }
 
   async function remove(entity, id) {
@@ -374,70 +604,30 @@
     const { error } = await supabase.from(entity).delete().eq('id', id);
     if (error) throw new Error(`Remove ${entity}: ${error.message}`);
 
-    invalidateCache(entity);
+    // Rimuovi da cache
+    const cache = getEntityCache(entity);
+    const idx = cache.findIndex(r => r.id === id);
+    if (idx >= 0) cache.splice(idx, 1);
+    getEntityIndex(entity).delete(id);
+    
     return true;
   }
 
   // ============================================================
-  // METODI SPECIALIZZATI PER COMPATIBILITÀ STORE.JS
+  // FUNZIONI DI CALCOLO (migrazione da store.js - SINCRONE su cache)
+  // Usa camelCase per coerenza con cache locale
   // ============================================================
   
-  // Conteggio per dashboard
-  async function count(entity, filter = {}) {
-    const { count } = await list(entity, { filter, limit: 1 });
-    return count;
-  }
-
-  // Ricerca full-text (usa trigram su name/title)
-  async function search(entity, term, options = {}) {
-    await init();
-    
-    if (!term || term.trim().length < 2) return { data: [], count: 0 };
-    
-    const searchTerm = term.trim();
-    let query = supabase.from(entity).select('*', { count: 'exact' });
-    
-    // Campi di ricerca per entità (trigram similarity)
-    const searchFields = {
-      contacts: 'name,email,role,tags_text',
-      members: 'internal_role,participation',
-      activities: 'title,description,next_step',
-      opportunities: 'title,description,proponent,origin',
-      calls: 'title,promoter,description',
-      projects: 'title,description,objectives,referent',
-      events: 'title,place,description',
-      results: 'title,description,beneficiaries_text',
-      documents: 'name,notes',
-      payments: 'receipt,notes'
-    };
-    
-    const fields = searchFields[entity] || 'name,title,description';
-    query = query.textSearch('fts', searchTerm, { config: 'italian' });
-    
-    // Fallback se fts non esiste: usa ilike su campi principali
-    // (richiede indice GIN su fts vector o colonne trigram)
-    
-    const { data, error, count } = await query.limit(options.limit || 50);
-    if (error) throw new Error(`Search ${entity}: ${error.message}`);
-    
-    return { data: data || [], count: count ?? 0 };
-  }
-
-  // ============================================================
-  // FUNZIONI DI CALCOLO (migrazione da store.js)
-  // ============================================================
-  
-  // Quote status per socio
-  async function quoteStatus(memberId) {
-    const { data: payments } = await list('payments', { filter: { member_id: memberId } });
+  function quoteStatus(memberId) {
+    const payments = list('payments', { filter: { memberId: memberId } });
     const currentYear = new Date().getFullYear();
     
     let due = 0, paid = 0, overdue = 0;
     payments?.forEach(p => {
-      due += Number(p.amount_due) || 0;
-      paid += Number(p.amount_paid) || 0;
-      if (p.due_date && new Date(p.due_date) < new Date() && (Number(p.amount_paid) || 0) < (Number(p.amount_due) || 0)) {
-        overdue += (Number(p.amount_due) || 0) - (Number(p.amount_paid) || 0);
+      due += Number(p.amountDue) || 0;
+      paid += Number(p.amountPaid) || 0;
+      if (p.dueDate && new Date(p.dueDate) < new Date() && (Number(p.amountPaid) || 0) < (Number(p.amountDue) || 0)) {
+        overdue += (Number(p.amountDue) || 0) - (Number(p.amountPaid) || 0);
       }
     });
     
@@ -446,19 +636,18 @@
       paid: paid,
       balance: due - paid,
       overdue: overdue,
-      currentYearDue: payments?.filter(p => p.year === currentYear).reduce((s, p) => s + (Number(p.amount_due) || 0), 0) || 0,
-      currentYearPaid: payments?.filter(p => p.year === currentYear).reduce((s, p) => s + (Number(p.amount_paid) || 0), 0) || 0
+      currentYearDue: payments?.filter(p => p.year === currentYear).reduce((s, p) => s + (Number(p.amountDue) || 0), 0) || 0,
+      currentYearPaid: payments?.filter(p => p.year === currentYear).reduce((s, p) => s + (Number(p.amountPaid) || 0), 0) || 0
     };
   }
 
-  // Engagement records per socio/anno
-  async function engagementRecords(memberId, year = null) {
-    const filter = { members: { op: 'cs', value: `{${memberId}}` } }; // array contains
-    if (year) {
-      // Filtro per anno su activities.date - richiede query custom
-      // Per ora filtra lato client
-    }
-    const { data: activities } = await list('activities', { filter, limit: 1000 });
+  function engagementRecords(memberId, year = null) {
+    // Per array contains su JSONB in cache locale, filtra lato client
+    const activities = list('activities', { limit: 1000 }).filter(a => 
+      a.participatingMembers?.includes(memberId) || 
+      a.contributingMembers?.includes(memberId) ||
+      a.proposedByMemberId === memberId
+    );
     
     return activities?.map(a => ({
       id: a.id,
@@ -466,56 +655,38 @@
       type: a.type,
       title: a.title,
       description: a.description,
-      contributionType: a.contribution_type,
-      opportunityId: a.opportunity_id,
-      projectId: a.project_id,
-      eventId: a.event_id
+      contributionType: a.contributionType,
+      opportunityId: a.opportunityId,
+      projectId: a.projectId,
+      eventId: a.eventId
     })) || [];
   }
 
-  // Statistiche dashboard
-  async function getDashboardStats() {
-    const [
-      { count: contacts },
-      { count: members },
-      { count: activities },
-      { count: opportunities },
-      { count: projects },
-      { count: events },
-      { count: results }
-    ] = await Promise.all([
-      list('contacts', { limit: 1 }),
-      list('members', { filter: { status: 'Attivo' }, limit: 1 }),
-      list('activities', { limit: 1 }),
-      list('opportunities', { filter: { status: { op: 'in', value: ['Nuova','In valutazione','In corso'] } }, limit: 1 }),
-      list('projects', { filter: { status: { op: 'in', value: ['In idea','In avvio','In corso'] } }, limit: 1 }),
-      list('events', { limit: 1 }),
-      list('results', { limit: 1 })
-    ]);
+  function getDashboardStats() {
+    const contacts = list('contacts').length;
+    const activeMembers = list('members', { filter: { status: 'Attivo' } }).length;
+    const activities = list('activities').length;
+    const openOpportunities = list('opportunities', { filter: { status: { op: 'in', value: ['Nuova','In valutazione','In corso'] } } }).length;
+    const activeProjects = list('projects', { filter: { status: { op: 'in', value: ['In idea','In avvio','In corso'] } } }).length;
+    const upcomingEvents = list('events').length;
+    const results = list('results').length;
     
-    // Pagamenti: scaduti e da versare (solo se canFinance)
     let paymentsDue = 0, paymentsOverdue = 0;
     if (canFinance()) {
-      const { data: payments } = await list('payments', { 
-        filter: { status: { op: 'in', value: ['Da versare','Parziale'] } }, 
-        limit: 1000 
-      });
+      const payments = list('payments', { limit: 1000 });
       payments?.forEach(p => {
-        paymentsDue += Number(p.amount_due) - Number(p.amount_paid);
-        if (p.due_date && new Date(p.due_date) < new Date()) paymentsOverdue += Number(p.amount_due) - Number(p.amount_paid);
+        const bal = (Number(p.amountDue) || 0) - (Number(p.amountPaid) || 0);
+        if (bal > 0.001) {
+          paymentsDue += bal;
+          if (p.dueDate && new Date(p.dueDate) < new Date()) paymentsOverdue += bal;
+        }
       });
     }
     
     return {
-      contacts: contacts || 0,
-      activeMembers: members || 0,
-      activities: activities || 0,
-      openOpportunities: opportunities || 0,
-      activeProjects: projects || 0,
-      upcomingEvents: events || 0,
-      results: results || 0,
-      paymentsDue,
-      paymentsOverdue
+      contacts, activeMembers, activities, openOpportunities,
+      activeProjects, upcomingEvents, results,
+      paymentsDue, paymentsOverdue
     };
   }
 
@@ -526,29 +697,26 @@
     await init();
     
     const entities = {};
-    for (const entity of ENTITIES) {
-      const { data } = await list(entity, { limit: 10000 });
-      entities[entity] = data;
+    for (const entity of ENTITIES.filter(e => e !== 'profiles')) {
+      entities[entity] = getEntityCache(entity);
     }
     
-    // Aggiunge profili utenti (solo se admin)
     if (canAdmin()) {
-      const { data: profiles } = await list('profiles', { limit: 100 });
-      entities.users = profiles?.map(p => ({
+      entities.users = (getEntityCache('profiles') || []).map(p => ({
         id: p.id,
         name: p.full_name,
         email: p.email,
         role: p.role,
         active: p.active,
-        passwordHash: '' // Non esportabile
-      })) || [];
+        passwordHash: ''
+      }));
     }
     
     const state = {
       entities,
       currentUserId: currentUser?.id,
       exportedAt: now(),
-      version: 'supabase-1.0'
+      version: 'supabase-2.0'
     };
     
     return JSON.stringify(state, null, 2);
@@ -562,7 +730,6 @@
     const state = JSON.parse(jsonString);
     const report = { imported: 0, skipped: 0, errors: [] };
     
-    // Ordine topologico per FK
     const order = [
       'contacts', 'affiliations', 'members', 'payments',
       'opportunities', 'calls', 'events', 'projects',
@@ -574,9 +741,7 @@
       
       for (const record of state.entities[entity]) {
         try {
-          // Rimuove campi auto-generati
           const { id, created_at, updated_at, version, created_by, ...payload } = record;
-          // Mantieni id se UUID valido, altrimenti genera nuovo
           const isValidUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
           await create(entity, { ...payload, id: isValidUuid ? id : undefined });
           report.imported++;
@@ -588,11 +753,12 @@
     }
     
     clearCache();
+    await preloadAllEntities();
     return report;
   }
 
   // ============================================================
-  // STORAGE (Allegati)
+  // STORAGE (Allegati) - ASINCRONO
   // ============================================================
   async function uploadFile(file, options = {}) {
     await init();
@@ -604,14 +770,10 @@
     
     const { data, error } = await supabase.storage
       .from('crm-documents')
-      .upload(path, file, {
-        cacheControl: '3600',
-        upsert: false
-      });
+      .upload(path, file, { cacheControl: '3600', upsert: false });
     
     if (error) throw new Error(`Upload: ${error.message}`);
     
-    // Restituisce info per salvare in tabella documents
     return {
       storage_path: data.path,
       storage_bucket: 'crm-documents',
@@ -623,22 +785,18 @@
 
   async function downloadFile(storagePath) {
     await init();
-    
     const { data, error } = await supabase.storage
       .from('crm-documents')
       .download(storagePath);
-    
     if (error) throw new Error(`Download: ${error.message}`);
-    return data; // Blob
+    return data;
   }
 
   async function deleteFile(storagePath) {
     await init();
-    
     const { error } = await supabase.storage
       .from('crm-documents')
       .remove([storagePath]);
-    
     if (error) throw new Error(`Delete file: ${error.message}`);
   }
 
@@ -660,81 +818,176 @@
   }
 
   // ============================================================
-  // REALTIME (Disabilitato in Fase 2 - placeholder per futuro)
+  // REALTIME (Placeholder per futuro)
   // ============================================================
   function subscribe(entity, callback, filter = {}) {
-    // Placeholder - non implementato in Fase 2
     console.warn('[API] Realtime non abilitato in Fase 2');
     return { unsubscribe: () => {} };
   }
 
   // ============================================================
-  // ESPORTAZIONE API PUBBLICA (Compatibile Store.js)
+  // ESPORTAZIONE API PUBBLICA
   // ============================================================
+  // API ASINCRONA (nuovo codice)
   window.Api = {
-    // Init & Auth
-    init,
-    login,
-    logout,
-    resetPassword,
-    getCurrentUser,
-    getCurrentProfile,
-    isAuthenticated,
-    onAuthStateChange,
+    init, login, logout, resetPassword,
+    getCurrentUser, getCurrentProfile, isAuthenticated, onAuthStateChange,
+    getRole, canFinance, canEdit, canAdmin, canSee, getVisibleFields,
+    list, find, create, update, remove, count, search,
+    quoteStatus, engagementRecords, getDashboardStats,
+    exportAll, importAll,
+    uploadFile, downloadFile, deleteFile, getPublicUrl,
+    rpc, subscribe,
+    clearCache, invalidateCache,
+    refreshEntityCache,
+    ENTITIES,
+    TYPES: ENTITIES.filter(e => e !== 'profiles'),
+    KEY: 'supabase_crm_v2'
+  };
+
+  // API SINCRONA (compatibilità store.js / ui.js esistente)
+  // Legge da cache locale, scrive aggiornando cache + background sync
+  window.Store = {
+    // Stato
+    get state() { 
+      const entities = {};
+      ENTITIES.filter(e => e !== 'profiles').forEach(e => entities[e] = getEntityCache(e));
+      return {
+        version: 2,
+        currentUserId: currentUser?.id,
+        entities,
+        users: (getEntityCache('profiles') || []).map(p => ({
+          id: p.id, name: p.full_name, email: p.email, role: p.role, active: p.active, passwordHash: ''
+        })),
+        audit: [],
+        settings: { options: {} }
+      };
+    },
     
-    // Ruoli e permessi
-    getRole,
-    canFinance,
-    canEdit,
-    canAdmin,
-    canSee,
-    getVisibleFields,
+    // Init (async ma chiamato all'avvio)
+    init: async () => { await init(); await preloadAllEntities(); },
     
-    // CRUD
+    // Auth
+    login: async (email, password) => { await login(email, password); },
+    logout: async () => { await logout(); },
+    createFirstUser: async () => { throw new Error('Usa inviti Supabase Dashboard'); },
+    resetPassword: async (email) => { await resetPassword(email); },
+    currentUser: getCurrentUser,
+    role: getRole,
+    canFinance, canEdit, canAdmin,
+    canSee: (type) => { if (type === 'users' || type === 'audit' || type === 'settings') return canAdmin(); return !!currentUser(); },
+    canViewField: (field) => !(field?.sensitive && !canFinance()) && !(field?.key === 'passwordHash'),
+    visibleFields: (type) => {
+      const s = window.SCHEMA?.[type];
+      return s ? s.fields.filter(f => Store.canViewField(f)) : [];
+    },
+    
+    // CRUD SINCRONO (lettura) / ASINCRONO (scrittura)
     list,
     find,
-    create,
-    update,
-    remove,
-    count,
-    search,
+    create: async (type, data) => { return await create(type, data); },
+    update: async (type, id, data) => { return await update(type, id, data); },
+    remove: async (type, id) => { return await remove(type, id); },
+    
+    // Utility
+    uid: uuid,
+    labelFor: (type, id) => {
+      if (!id) return "—";
+      const e = find(type, id);
+      if (!e) return String(id);
+      if (type === "members" && e.contactId) {
+        const contact = find("contacts", e.contactId);
+        if (contact) return contact.name || contact.organizationName || String(contact.id);
+      }
+      return e.name || e.title || String(e.id);
+    },
+    parseDate: (s) => {
+      if (!s) return null;
+      const p = String(s).split("-");
+      if (p.length !== 3) return null;
+      return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    },
+    today: () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); },
+    daysUntil: (s) => { const d = Store.parseDate(s); if (!d) return null; return Math.round((d - Store.today()) / 86400000); },
+    fmtDate: (s) => { const d = Store.parseDate(s); if (!d) return "—"; return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + d.getFullYear(); },
+    fmtMoney: (n) => { const v = Number(n) || 0; return v.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €"; },
+    fmtNum: (n) => { const v = Number(n) || 0; return v.toLocaleString("it-IT", { maximumFractionDigits: 2 }); },
     
     // Calcoli
     quoteStatus,
+    refOptions: (type, filter) => {
+      let rows = list(type);
+      if (filter && type === "contacts") rows = rows.filter(c => c.kind === filter);
+      return rows.map(r => ({ v: r.id, l: Store.labelFor(type, r.id) }));
+    },
+    getOptions: (key) => {
+      const custom = Store.state.settings?.options?.[key];
+      if (custom && custom.length) return custom.map(v => ({ v: v, l: v }));
+      const base = window.OPTIONS?.[key] || [];
+      return base.map(o => (typeof o === "string" ? { v: o, l: o } : o));
+    },
+    setOptions: (key, arr) => { /* salvato in settings Supabase se necessario */ },
+    related: (type, id) => {
+      const out = [];
+      const seen = {};
+      const push = (t, rid, via) => {
+        if (!rid || t === type && rid === id) return;
+        const k = t + ":" + rid;
+        if (seen[k]) return;
+        out.push({ type: t, id: rid, label: Store.labelFor(t, rid), via: via || "collegato" });
+        seen[k] = true;
+      };
+      Object.keys(window.SCHEMA || {}).forEach(t => {
+        const s = window.SCHEMA[t];
+        list(t).forEach(rec => {
+          s.fields.forEach(fld => {
+            if ((fld.type === "ref" || fld.type === "multi-ref") && fld.ref === type) {
+              const v = rec[fld.key];
+              if (Array.isArray(v) ? v.includes(id) : v === id) push(t, rec.id, fld.label);
+            }
+          });
+        });
+      });
+      list("documents").forEach(d => { if (d.linkedType === type && d.linkedId === id) push("documents", d.id, "documento collegato"); });
+      list("links").forEach(l => {
+        if (l.fromType === type && l.fromId === id) push(l.toType, l.toId, l.note || "collegamento");
+        if (l.toType === type && l.toId === id) push(l.fromType, l.fromId, l.note || "collegamento");
+      });
+      return out;
+    },
+    activitiesFor: (type, id) => {
+      return list("activities").filter(a => 
+        Store.related("activities", a.id).some(r => r.type === type && r.id === id)
+      ).sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+    },
     engagementRecords,
-    getDashboardStats,
+    searchAll: (term) => {
+      const q = String(term || "").trim().toLowerCase();
+      if (!q) return [];
+      const out = [];
+      Object.keys(window.SCHEMA || {}).forEach(t => {
+        if (!Store.canSee(t)) return;
+        const hits = list(t).filter(r => {
+          if (r.fileData) return false;
+          return JSON.stringify(r).toLowerCase().indexOf(q) >= 0;
+        });
+        if (hits.length) out.push({ type: t, rows: hits });
+      });
+      return out;
+    },
     
     // Export/Import
-    exportAll,
-    importAll,
+    exportAll: async () => { return await exportAll(); },
+    importData: async (text) => { return await importAll(text); },
+    resetAll: () => { throw new Error('Non disponibile su Supabase. Usa importData.'); },
+    clearDemoRecords: () => { /* no-op */ },
+    isDemo: () => false,
     
-    // Storage
-    uploadFile,
-    downloadFile,
-    deleteFile,
-    getPublicUrl,
-    
-    // RPC
-    rpc,
-    
-    // Realtime (placeholder)
-    subscribe,
-    
-    // Cache
-    clearCache,
-    invalidateCache,
-    
-    // Entità disponibili
-    ENTITIES,
-    
-    // Costanti per compatibilità
-    TYPES: ENTITIES,
-    KEY: 'supabase_crm_v1'
+    // Costanti
+    TYPES: ENTITIES.filter(e => e !== 'profiles'),
+    KEY: 'supabase_crm_v2'
   };
 
-  // Alias per compatibilità codice esistente
-  window.Store = window.Api; // Permette migrazione graduale
-
-  console.log('[API] Wrapper Supabase caricato (async). Usa Api.init() per iniziare.');
+  console.log('[API] Wrapper Supabase v2 caricato. Interfaccia sincrona (Store) + asincrona (Api) pronte.');
 
 })();
