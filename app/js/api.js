@@ -19,8 +19,13 @@
   const ENTITIES = [
     'contacts', 'affiliations', 'members', 'payments',
     'activities', 'opportunities', 'calls', 'projects',
-    'events', 'results', 'documents', 'links', 'profiles'
+    'events', 'results', 'documents', 'links', 'users', 'audit_log'
   ];
+
+  // Tabella a cui corrisponde ogni entità dell'interfaccia ('users' è solo un'etichetta:
+  // nel database gli utenti vivono nella tabella profiles)
+  const DB_ENTITY = { users: 'profiles' };
+  function dbEntity(entity) { return DB_ENTITY[entity] || entity; }
 
   // ============================================================
   // STATO INTERNO
@@ -38,6 +43,7 @@
   const entityIndexes = new Map(); // entity -> Map<id, record>
   const CACHE_TTL = 5 * 60 * 1000; // 5 minuti per query server
   const lastFetch = new Map(); // entity -> timestamp
+let lastSaveError = null;
 
   // ============================================================
   // UTILITY
@@ -288,10 +294,11 @@
     if (!supabase) return;
     
     try {
-      let query = supabase.from(entity).select('*');
+      // Gli utenti dell'interfaccia vivono nella tabella profiles del database
+      let query = supabase.from(dbEntity(entity)).select('*');
       
       // Per tabelle grandi, limita; per profili carica tutto
-      if (!options.noLimit && entity !== 'profiles' && entity !== 'audit_log') {
+      if (!options.noLimit && dbEntity(entity) !== 'profiles' && dbEntity(entity) !== 'audit_log') {
         query = query.limit(5000);
       }
       
@@ -300,7 +307,15 @@
       
       // Converte snake_case (DB) -> camelCase (JS)
       const records = (data || []).map(toCamelCase);
-      localCache.set(entity, records);
+      // Reticolo di identità: gli utenti restano nella tabella profiles ma
+      // l'interfaccia li chiama 'users' (con i campi vuoti di passwordHash)
+      if (entity === 'users') {
+        localCache.set('users', records.map(function (p) {
+          return Object.assign({}, p, { passwordHash: '' });
+        }));
+      } else {
+        localCache.set(entity, records);
+      }
       
       // Costruisci indice per find() veloce
       const index = new Map();
@@ -527,6 +542,9 @@
   // OPERAZIONI DI SCRITTURA - ASINCRONE (con cache immediata)
   // ============================================================
   async function create(entity, record) {
+    if (entity === 'users' || entity === 'profiles') {
+      throw new Error('Gli utenti si gestiscono solo con inviti dal pannello Supabase (Auth): non si creano dal CRM.');
+    }
     await init();
     
     // Converte camelCase (JS) -> snake_case (DB)
@@ -542,7 +560,7 @@
     };
 
     const { data, error } = await supabase.from(entity).insert(payload).select().single();
-    if (error) throw new Error(`Create ${entity}: ${error.message}`);
+    if (error) { lastSaveError = error; throw new Error(`Create ${entity}: ${error.message}`); }
 
     // Converte risposta snake_case -> camelCase per cache
     const camelData = toCamelCase(data);
@@ -580,6 +598,7 @@
       .single();
 
     if (error) {
+      lastSaveError = error;
       if (error.code === 'PGRST116') {
         throw new Error('CONFLICT: Record modificato da un altro utente. Ricarica e riprova.');
       }
@@ -601,8 +620,13 @@
   async function remove(entity, id) {
     await init();
     
-    const { error } = await supabase.from(entity).delete().eq('id', id);
-    if (error) throw new Error(`Remove ${entity}: ${error.message}`);
+    // Gli utenti si gestiscono solo con inviti nel pannello Supabase (Auth)
+    if (entity === 'users' || entity === 'profiles') {
+      throw new Error('Gli utenti si gestiscono solo con inviti nel pannello Supabase (Auth).');
+    }
+
+    const { error } = await supabase.from(dbEntity(entity)).delete().eq('id', id);
+    if (error) { lastSaveError = error; throw new Error(`Remove ${entity}: ${error.message}`); }
 
     // Rimuovi da cache
     const cache = getEntityCache(entity);
@@ -856,8 +880,8 @@
         version: 2,
         currentUserId: currentUser?.id,
         entities,
-        users: (getEntityCache('profiles') || []).map(p => ({
-          id: p.id, name: p.full_name, email: p.email, role: p.role, active: p.active, passwordHash: ''
+        users: (getEntityCache('users') || []).map(p => ({
+          id: p.id, name: p.full_name || p.name, email: p.email, role: p.role, active: p.active, passwordHash: ''
         })),
         audit: [],
         settings: { options: {} }
@@ -870,12 +894,12 @@
     // Auth
     login: async (email, password) => { await login(email, password); },
     logout: async () => { await logout(); },
-    createFirstUser: async () => { throw new Error('Usa inviti Supabase Dashboard'); },
+    createFirstUser: async () => { /* utenti via inviti Supabase Dashboard */ },
     resetPassword: async (email) => { await resetPassword(email); },
     currentUser: getCurrentUser,
     role: getRole,
     canFinance, canEdit, canAdmin,
-    canSee: (type) => { if (type === 'users' || type === 'audit' || type === 'settings') return canAdmin(); return !!currentUser(); },
+    canSee: (type) => { if (type === 'users' || type === 'audit' || type === 'settings') return canAdmin(); return !!currentUser() ? ENTITIES.includes(type) : false; },
     canViewField: (field) => !(field?.sensitive && !canFinance()) && !(field?.key === 'passwordHash'),
     visibleFields: (type) => {
       const s = window.SCHEMA?.[type];
@@ -982,6 +1006,11 @@
     resetAll: () => { throw new Error('Non disponibile su Supabase. Usa importData.'); },
     clearDemoRecords: () => { /* no-op */ },
     isDemo: () => false,
+    
+    // Salvataggio (compatibilità ui.js): su Supabase le scritture
+    // aggiornano già cache e server; qui si conserva solo lo stato errore
+    save: () => { lastSaveError = null; return true; },
+    get lastSaveError() { return lastSaveError || null; },
     
     // Costanti
     TYPES: ENTITIES.filter(e => e !== 'profiles'),

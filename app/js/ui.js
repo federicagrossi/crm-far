@@ -798,7 +798,7 @@
     else { root.innerHTML = ""; routeModalStack.length = 0; }
     pendingConfirm = null;
   }
-  function saveForm() {
+  async function saveForm() {
     const form = document.getElementById("entity-form");
     if (!form) return;
     const type = form.dataset.type, id = form.dataset.id;
@@ -813,8 +813,9 @@
       else data[f.key] = el.value;
     });
     if (type === "users") {
-      if (data.password) data.passwordHash = Store.hashPassword(data.password);
+      // Le password non si gestiscono dal CRM: gli utenti si gestiscono con inviti dal pannello Supabase
       delete data.password;
+      delete data.passwordHash;
     }
     const missing = Store.visibleFields(type).filter((f) => f.required && !data[f.key]);
     if (missing.length) {
@@ -823,21 +824,34 @@
       err.textContent = "Compila i campi obbligatori: " + missing.map((f) => f.label).join(", ");
       return;
     }
-    const saved = id ? Store.update(type, id, data) : Store.create(type, data);
-    if (!Store.save() && Store.lastSaveError) toast(Store.lastSaveError, "err");
-    const pendingQuickCreate = quickCreateStack.length ? quickCreateStack[quickCreateStack.length - 1] : null;
-    const returnTo = pendingQuickCreate && pendingQuickCreate.refType === type ? quickCreateStack.pop() : null;
-    closeModal();
-    if (returnTo && saved) {
-      const parentData = returnTo.parentData || {};
-      if (returnTo.mode === "multi") {
-        const values = Array.isArray(parentData[returnTo.fieldKey]) ? parentData[returnTo.fieldKey].slice() : [];
-        if (!values.includes(saved.id)) values.push(saved.id);
-        parentData[returnTo.fieldKey] = values;
-      } else parentData[returnTo.fieldKey] = saved.id;
-      openForm(returnTo.parentType, returnTo.parentId || null, parentData);
-      toast("Nuova scheda creata e selezionata.", "ok");
-    } else { render(); toast("Salvato correttamente.", "ok"); }
+    const btn = form.querySelector('button[type="submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = "Salvataggio…"; }
+    try {
+      // Scrittura ASINCRONA: Store.create/update aggiornano la cache
+      const saved = id ? await Store.update(type, id, data) : await Store.create(type, data);
+      if (!Store.save() && Store.lastSaveError) toast(Store.lastSaveError, "err");
+      const pendingQuickCreate = quickCreateStack.length ? quickCreateStack[quickCreateStack.length - 1] : null;
+      const returnTo = pendingQuickCreate && pendingQuickCreate.refType === type ? quickCreateStack.pop() : null;
+      closeModal();
+      if (returnTo && saved) {
+        const parentData = returnTo.parentData || {};
+        if (returnTo.mode === "multi") {
+          const values = Array.isArray(parentData[returnTo.fieldKey]) ? parentData[returnTo.fieldKey].slice() : [];
+          if (!values.includes(saved.id)) values.push(saved.id);
+          parentData[returnTo.fieldKey] = values;
+        } else parentData[returnTo.fieldKey] = saved.id;
+        openForm(returnTo.parentType, returnTo.parentId || null, parentData);
+        toast("Nuova scheda creata e selezionata.", "ok");
+      } else { render(); toast("Salvato correttamente.", "ok"); }
+    } catch (err) {
+      toast("Errore salvataggio: " + (err && err.message ? err.message : err), "err");
+      if (btn) { btn.disabled = false; btn.textContent = "Salva"; }
+      if (document.getElementById("form-error")) {
+        const err = document.getElementById("form-error");
+        err.style.display = "block";
+        err.textContent = "Errore salvataggio: " + (err && err.message ? err.message : err);
+      }
+    }
   }
   function confirmBox(msg, cb) {
     pendingConfirm = cb;
@@ -1472,8 +1486,9 @@
     if (f.id === "login-form") {
       e.preventDefault();
       const fd = new FormData(f);
-      if (Store.login(String(fd.get("userId")), String(fd.get("password") || ""))) { location.hash = "#/"; render(); }
-      else toast("Utente o password non corretti.", "err");
+      Store.login(String(fd.get("userId")), String(fd.get("password") || "")).then(function () {
+        location.hash = "#/"; render();
+      }).catch(function () { toast("Utente o password non corretti.", "err"); });
       return;
     }
     if (f.id === "setup-form") {
