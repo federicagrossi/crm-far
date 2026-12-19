@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "step": "login",
+      "passed": true,
+      "detail": "accesso con account di esempio"
+    },
+    {
+      "step": "mechanics-original",
+      "passed": true,
+      "detail": "valori reali dell'originale verificati: 17 valori, 11 funzioni con indirizzo"
+    },
+    {
+      "step": "hud",
+      "passed": true,
+      "detail": "cruscotto con 8 indicatori, scadenze e attività recenti disegnati"
+    },
+    {
+      "step": "move",
+      "passed": true,
+      "detail": "navigate(12/12 sezioni, 36 schede mostrate)"
+    },
+    {
+      "step": "act",
+      "passed": true,
+      "detail": "creata e aperta una nuova scheda contatto (6 -> 7)"
+    },
+    {
+      "step": "persistence",
+      "passed": true,
+      "detail": "modifica salvata e sessione mantenuta dopo il ricaricamento"
+    },
+    {
+      "step": "reports",
+      "passed": true,
+      "detail": "report assemblea con 11 righe"
+    }
+  ]
+}

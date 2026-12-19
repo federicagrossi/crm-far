@@ -1,0 +1,34 @@
+# Dependencies & build
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Logs & temporary files
+*.log
+build-activity.log
+feed.json
+usage.json
+inbox/
+pinned/
+reference/
+
+# Backup & investigation (non parte CRM)
+app.backup.*/
+investigation.cany/
+checks/
+craft.json
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Environment (se future)
+.env
+.env.local
+*.pem
+
+# Report generato durante la ricognizione
+RAPPORTO_RICOGNIZIONE_TECNICA.md
