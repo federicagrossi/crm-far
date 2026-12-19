@@ -1,0 +1,76 @@
+# Netlify Configuration - CRM Fondazione Ampioraggio
+# Branch: develop (preview) / main (produzione)
+# Fase 2A: Preview disabilitato fino a verifica Auth+RLS
+
+[build]
+  # Comando build: al momento nessun build step (HTML/JS statico)
+  # In futuro: "npm run build" se aggiunto bundler
+  command = "echo 'Preview build disabled - manual deploy only after auth verification' && exit 0"
+  publish = "app"
+
+# Variabili d'ambiente (impostate in Netlify UI, non qui)
+# SUPABASE_URL = https://xlxmbaxgwbcytehsuiut.supabase.co
+# SUPABASE_ANON_KEY = eyJ...
+
+# ============================================================
+# HEADERS SICUREZZA
+# ============================================================
+[[headers]]
+  for = "/*"
+  [headers.values]
+    # HSTS - Forza HTTPS (Netlify lo fa automaticamente, ma esplicito)
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains; preload"
+    # Prevenzione MIME sniffing
+    X-Content-Type-Options = "nosniff"
+    # Protezione clickjacking
+    X-Frame-Options = "DENY"
+    # Referrer policy
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    # Permissions policy (limit features)
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
+    # CSP - Content Security Policy (restrittiva)
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://xlxmbaxgwbcytehsuiut.supabase.co wss://xlxmbaxgwbcytehsuiut.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self';"
+
+# ============================================================
+# REDIRECTS (SPA routing per hash-based router)
+# ============================================================
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+  conditions = {Role = ["authenticated"]}
+
+# Redirect login se non autenticato (gestito lato client da api.js)
+# Netlify Free non supporta role-based redirects nativi, 
+# la protezione è delegata a Supabase Auth + RLS
+
+# ============================================================
+# EDGE FUNCTIONS (Non usate in Fase 2)
+# ============================================================
+# [functions]
+#   directory = "netlify/functions"
+#   node_bundler = "esbuild"
+
+# ============================================================
+# BRANCH DEPLOY SETTINGS (Configurato in Netlify UI)
+# ============================================================
+# develop branch → https://develop--crm-far.netlify.app
+# main branch → https://crm-far.netlify.app
+# 
+# Impostazioni UI Netlify:
+# - Base directory: (root)
+# - Build command: (come sopra)
+# - Publish directory: app
+# - Environment variables: SUPABASE_URL, SUPABASE_ANON_KEY
+# - Branch deploys: All branches (per preview)
+# - Deploy notifications: Email su fallimento
+
+# ============================================================
+# NOTE IMPORTANTI FASE 2A
+# ============================================================
+# 1. Build command restituisce exit 0 senza fare nulla
+#    → Nessun deploy automatico su push a develop
+# 2. Deploy manuale solo DOPO verifica Auth+RLS locale
+# 3. CSP include supabase.co per WebSocket Realtime (futuro)
+# 4. Netlify Free: NO password protection → Auth = Supabase
+# 5. Variabili sensibili SOLO in Netlify UI Environment Variables
