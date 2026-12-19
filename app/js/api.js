@@ -14,7 +14,7 @@
   // CONFIGURAZIONE
   // ============================================================
   const SUPABASE_URL = 'https://xlxmbaxgwbcytehsuiut.supabase.co';
-  const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhsbG1iYXhnd2JjeXRlaHN1aXV0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3MzQ2MDQ4MDAsImV4cCI6MjA1MDE4MDgwMH0.Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8'; // DA SOSTITUIRE con vera anon key da Netlify UI
+  const SUPABASE_ANON_KEY = 'sb_publishable_gWqSzf91jOX160X_sNDqow_dhFO5kj9';
 
   const ENTITIES = [
     'contacts', 'affiliations', 'members', 'payments',
