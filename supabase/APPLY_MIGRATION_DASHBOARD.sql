@@ -1046,6 +1046,6 @@ COMMENT ON COLUMN public.documents.storage_path IS 'Path in Supabase Storage buc
 COMMENT ON TABLE public.links IS 'Collegamenti bidirezionali tra qualsiasi coppia di entità';
 COMMENT ON VIEW public.results_public IS 'Vista risultati senza economic_impact per Collaboratori';
 COMMENT ON VIEW public.users IS 'Alias compatibilità per codice legacy - mappa su profiles';
-COMMENT ON FUNCTION public.handle_new_user IS 'Trigger: crea profilo automaticamente al primo login (invito Supabase). Ruolo default collaboratore, privilegi assegnati solo dall\'amministratore.';
+COMMENT ON FUNCTION public.handle_new_user IS 'Trigger: crea profilo automaticamente al primo login (invito Supabase). Ruolo default collaboratore, privilegi assegnati solo dall''amministratore.';
 COMMENT ON FUNCTION public.custom_access_token_hook IS 'Hook JWT: aggiunge ruolo e permessi da public.profiles ad app_metadata per RLS';
-COMMENT ON FUNCTION public.validate_affiliation_kinds IS 'Trigger: verifica che person_id sia una Persona e org_id un\'Organizzazione (sostituisce CHECK con sottoquery non ammesse)';
+COMMENT ON FUNCTION public.validate_affiliation_kinds IS 'Trigger: verifica che person_id sia una Persona e org_id un''Organizzazione (sostituisce CHECK con sottoquery non ammesse)';
