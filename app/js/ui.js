@@ -1627,7 +1627,7 @@
     if (count) count.textContent = checked.length + " selezionati su " + root.querySelectorAll('[data-multi="' + fieldKey + '"]').length;
   }
 
-  function onClick(e) {
+  async function onClick(e) {
     const internalLink = e.target.closest('#view a[href^="#/"], #modal-root .report-detail-body a[href^="#/"]');
     if (internalLink && !internalLink.hasAttribute("download")) {
       const href = internalLink.getAttribute("href");
