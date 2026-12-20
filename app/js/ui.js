@@ -1864,6 +1864,55 @@
         Store.state.audit.map((a) => [new Date(a.ts).toLocaleString("it-IT"), a.user, a.action, a.type, a.target])); break;
       case "export-json": downloadText("copia-sicurezza-crm.json", Store.exportAll(), "application/json"); toast("Copia di sicurezza scaricata.", "ok"); break;
       case "import-json": document.getElementById("import-file").click(); break;
+      case "field-add": openFieldEditor(el.dataset.type, null); break;
+      case "field-edit": openFieldEditor(el.dataset.type, el.dataset.key); break;
+      case "field-save": {
+        const type = el.dataset.type, key = el.dataset.key || "";
+        const label = (document.getElementById("managed-field-label")?.value || "").trim();
+        const custom = el.dataset.custom === "1";
+        const base = (S[type]?.fields || []).find(f => f.key === key);
+        const fieldType = custom ? document.getElementById("managed-field-type").value : (base?.type || "text");
+        const options = fieldType === "select" && custom
+          ? document.getElementById("managed-field-options").value.split("\n").map(x=>x.trim()).filter(Boolean)
+          : [];
+        if (!label) { toast("Inserisci il nome del campo.", "err"); break; }
+        if (fieldType === "select" && custom && !options.length) { toast("Inserisci almeno un’opzione per il campo a scelta.", "err"); break; }
+        const fieldKey = key || ("custom_" + label.toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"") + "_" + Store.uid().slice(0,6));
+        const old = Store.getFieldDefinitions(type).find(d=>d.fieldKey===key) || {};
+        try {
+          await Store.saveFieldDefinition({
+            entityType:type, fieldKey, label, fieldType, options,
+            required:!!document.getElementById("managed-field-required").checked,
+            fullWidth:!!document.getElementById("managed-field-full").checked,
+            sortOrder:old.sortOrder || (S[type]?.fields.length || 0) + Store.getFieldDefinitions(type).length,
+            isCustom:custom, archived:false
+          });
+          closeModal(); render(); toast("Campo salvato e condiviso.", "ok");
+        } catch(err) { toast("Impossibile salvare il campo: " + err.message, "err"); }
+        break;
+      }
+      case "field-delete": {
+        const type=el.dataset.type, key=el.dataset.key, custom=el.dataset.custom==="1";
+        let count=0;
+        try { if(custom) count=await Store.countFieldValues(type,key); }
+        catch(err) { toast("Non è stato possibile verificare i dati collegati: "+err.message,"err"); break; }
+        const message = custom
+          ? "Eliminare definitivamente questo campo personalizzato? Verranno cancellati anche i "+count+" valori registrati nelle schede. L’operazione non può essere annullata."
+          : "Rimuovere questo campo di sistema dal modulo? Il campo non sarà più compilabile né visibile, ma i valori già presenti nelle schede resteranno conservati nel database.";
+        confirmBox(message, async function(){
+          try { await Store.removeFieldDefinition(type,key); render(); toast(custom?"Campo e relativi valori eliminati.":"Campo rimosso dal modulo; i dati storici sono conservati.","ok"); }
+          catch(err){toast("Eliminazione non riuscita: "+err.message,"err");}
+        });
+        break;
+      }
+      case "field-reactivate": {
+        const type=el.dataset.type,key=el.dataset.key;
+        const def=Store.getFieldDefinitions(type).find(d=>d.fieldKey===key);
+        if(!def) { toast("Configurazione del campo non trovata.","err"); break; }
+        try { await Store.saveFieldDefinition(Object.assign({},def,{archived:false})); render(); toast("Campo riattivato.","ok"); }
+        catch(err){toast("Riattivazione non riuscita: "+err.message,"err");}
+        break;
+      }
       case "save-labels": {
         const labels = {};
         document.querySelectorAll("[data-label-key]").forEach(input => { const key = input.dataset.labelKey; const value = input.value.trim(); if (value) labels[key] = value; });
@@ -1937,6 +1986,8 @@
   }
   function onChange(e) {
     const t = e.target;
+    if (t && t.id === "field-manager-section") { fieldManagerSection = t.value; renderSettings(); return; }
+    if (t && t.id === "managed-field-type") { const box=document.getElementById("managed-options-wrap"); if(box) box.style.display=t.value==="select"?"":"none"; return; }
     if (t && (t.id === "list-sort" || (t.matches && t.matches(".list-filter")))) { applyListControls(); return; }
     if (t && t.matches && t.matches('input[type="checkbox"][data-multi]')) {
       refreshMultiSelect(t.dataset.multi);
