@@ -237,6 +237,8 @@ let lastSaveError = null;
     for (const key of DATE_FIELDS) {
       if (result[key] === '') result[key] = null;
     }
+    // Per i documenti, una data di caricamento vuota usa il DEFAULT CURRENT_DATE.
+    if (entity === 'documents' && result.upload_date === null) delete result.upload_date;
     for (const field of (DEFAULTED_ENUM_FIELDS[entity] || [])) {
       const column = CAMEL_TO_SNAKE[field] || field;
       if (result[column] === '' || result[column] === null) delete result[column];
