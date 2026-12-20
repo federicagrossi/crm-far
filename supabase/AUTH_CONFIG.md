@@ -2,7 +2,7 @@
 
 **Versione**: 1.0  
 **Data**: 19 dicembre 2026  
-**Fase**: 2A - Preparazione (NON applicare ancora)  
+**Fase**: configurazione operativa — schema applicato, account iniziale da invitare  
 **Progetto**: `xlxmbaxgwbcytehsuiut`
 
 ---
@@ -43,8 +43,8 @@
 | **Enable Email provider** | ✅ ON |
 | **Double confirm email changes** | ✅ ON |
 | **Allow unverified emails** | ❌ OFF |
-| **Redirect URL** | `https://crm-far.netlify.app/auth/callback` |
-| **Redirect URL (preview)** | `https://develop--crm-far.netlify.app/auth/callback` |
+| **Redirect URL** | `https://crm-far.netlify.app/` |
+| **Redirect URL (preview)** | `https://develop--crm-far.netlify.app/` |
 
 > **Nota**: L'URL di redirect deve corrispondere a quello configurato in `netlify.toml` e nell'app.
 
@@ -89,19 +89,14 @@ Poi utente ri-configura al prossimo login.
 
 **Dashboard → Authentication → Users → Invite User**
 
-#### Utente 1: Direttore
+#### Unico account iniziale: Segreteria
 | Campo | Valore |
-|-------|--------|
-| **Email** | `direzione@fondazioneampioraggio.it` (email reale Fondazione) |
-| **Redirect to** | `https://crm-far.netlify.app/auth/callback` |
-| **User Metadata (JSON)** | ```json { "role": "direttore", "full_name": "Direzione Fondazione" } ``` |
+|--------|--------|
+| **Email** | `staff@fondazioneampioraggio.it` |
+| **Redirect to** | `https://crm-far.netlify.app/` |
+| **User Metadata (JSON)** | ```json { "role": "segreteria", "full_name": "Fondazione Ampioraggio" } ``` |
 
-#### Utente 2: Segreteria
-| Campo | Valore |
-|-------|--------|
-| **Email** | `segreteria@fondazioneampioraggio.it` (email reale Fondazione) |
-| **Redirect to** | `https://crm-far.netlify.app/auth/callback` |
-| **User Metadata (JSON)** | ```json { "role": "segreteria", "full_name": "Segreteria Operativa" } ``` |
+L'account del Direttore verrà aggiunto successivamente, su richiesta.
 
 ### Flusso Primo Accesso (per entrambi)
 1. Ricevono email: "You've been invited to crm-far"
@@ -140,7 +135,7 @@ serve(async (req) => {
   const { email, role, full_name } = await req.json();
   const { data, error } = await supabase.auth.admin.inviteUserByEmail(email, {
     data: { role, full_name },
-    redirectTo: 'https://crm-far.netlify.app/auth/callback'
+    redirectTo: 'https://crm-far.netlify.app/'
   });
   
   if (error) return new Response(error.message, { status: 400 });
