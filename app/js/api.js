@@ -50,7 +50,20 @@ let lastSaveError = null;
   // UTILITY
   // ============================================================
   function uuid() {
-    return 'id' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    // PostgreSQL usa UUID: genera sempre un UUID RFC 4122 valido.
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    const bytes = new Uint8Array(16);
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) + '-' + hex.slice(16, 20) + '-' + hex.slice(20);
   }
 
   function now() {
@@ -61,6 +74,8 @@ let lastSaveError = null;
   const SNAKE_TO_CAMEL = {
     // Campi comuni
     'created_by': 'createdBy',
+    'activity_date': 'date',
+    'activity_date': 'date',
     'created_at': 'createdAt',
     'updated_at': 'updatedAt',
     'last_login_at': 'lastLoginAt',
