@@ -518,7 +518,7 @@
     if (field.type === "percent") return Store.fmtNum(v) + " %";
     if (field.type === "date") return Store.fmtDate(v);
     if (field.type === "select") return esc(String(v));
-    if (field.type === "file") return rec.fileData ? '<a href="' + esc(rec.fileData) + '" download="' + esc(rec.fileName || "documento") + '">' + esc(rec.fileName || "Scarica il file") + "</a>" : '<span class="muted">Nessun file allegato</span>';
+    if (field.type === "file") return rec.storagePath ? '<button class="btn btn-small" data-action="download-document" data-path="' + esc(rec.storagePath) + '">' + esc(rec.fileName || "Scarica il file") + '</button>' : '<span class="muted">Nessun file allegato</span>';
     return esc(String(v)).replace(/\n/g, "<br>");
   }
 
@@ -900,6 +900,20 @@
     const btn = form.querySelector('button[type="submit"]');
     if (btn) { btn.disabled = true; btn.textContent = "Salvataggio…"; }
     try {
+      // Gli allegati vengono caricati nel bucket privato prima di salvare i metadati.
+      const fileInput = form.querySelector('[data-file-input]');
+      const selectedFile = fileInput && fileInput.files ? fileInput.files[0] : null;
+      if (type === "documents" && selectedFile) {
+        const uploaded = await Api.uploadFile(selectedFile, {
+          linkedType: data.linkedType || null,
+          linkedId: data.linkedId || null
+        });
+        data.fileName = uploaded.file_name;
+        data.fileSize = uploaded.file_size;
+        data.fileType = uploaded.file_type;
+        data.storagePath = uploaded.storage_path;
+        data.storageBucket = uploaded.storage_bucket;
+      }
       // Scrittura ASINCRONA: Store.create/update aggiornano la cache
       const saved = id ? await Store.update(type, id, data) : await Store.create(type, data);
       if (!Store.save() && Store.lastSaveError) toast(Store.lastSaveError, "err");
@@ -1511,6 +1525,10 @@
       case "confirm-transform": { const id = el.dataset.id; const kind = document.getElementById("transform-kind").value; transformDevelopment(id, kind); break; }
       case "edit": openForm(el.dataset.type, el.dataset.id); break;
       case "adddoc": openForm("documents", null, { linkedType: el.dataset.type, linkedId: el.dataset.id }); break;
+      case "download-document": {
+        Api.createSignedFileUrl(el.dataset.path).then((url) => window.open(url, "_blank", "noopener")).catch((err) => toast(err.message || "Download non riuscito.", "err"));
+        break;
+      }
       case "addlink": openForm("links", null, { fromType: el.dataset.type, fromId: el.dataset.id }); break;
       case "quote-new": openForm("payments", null, { memberId: el.dataset.id }); break;
       case "del": {
