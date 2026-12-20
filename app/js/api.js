@@ -33,6 +33,7 @@
   let supabase = null;
   let currentUser = null;
   let currentProfile = null;
+  let sharedLabels = {};
   let passwordRecoveryMode = false;
   let authStateCallbacks = [];
   let isInitialized = false;
@@ -314,6 +315,7 @@ let lastSaveError = null;
         }
 
         isInitialized = true;
+        await loadSharedLabels();
         console.log('[API] Supabase inizializzato', currentUser ? `come ${currentUser.email}` : 'nessuna sessione');
 
         // PRELOAD: carica tutte le entità in cache per letture sincrone
@@ -337,6 +339,13 @@ let lastSaveError = null;
       script.onerror = reject;
       document.head.appendChild(script);
     });
+  }
+
+  async function loadSharedLabels() {
+    if (!supabase || !currentUser) { sharedLabels = {}; return; }
+    const { data, error } = await supabase.from('ui_preferences').select('labels').eq('id', 'global').maybeSingle();
+    if (error) { console.warn('[API] Nomenclature condivise non caricate:', error.message); return; }
+    sharedLabels = data && data.labels && typeof data.labels === 'object' ? data.labels : {};
   }
 
   // Carica tutte le entità in cache locale (chiamato dopo init)
@@ -1013,7 +1022,7 @@ let lastSaveError = null;
           id: p.id, name: p.fullName || p.name || p.email, email: p.email, role: p.role, active: p.active, passwordHash: ''
         })),
         audit: [],
-        settings: { options: {} }
+        settings: { options: {}, labels: Object.assign({}, sharedLabels) }
       };
     },
     
@@ -1081,7 +1090,16 @@ let lastSaveError = null;
       const base = window.OPTIONS?.[key] || [];
       return base.map(o => (typeof o === "string" ? { v: o, l: o } : o));
     },
-    setOptions: (key, arr) => { /* salvato in settings Supabase se necessario */ },
+    setOptions: (key, arr) => { /* compatibilità legacy */ },
+    getSharedLabels: () => Object.assign({}, sharedLabels),
+    saveSharedLabels: async (labels) => {
+      if (!canAdmin()) throw new Error('Solo la Direzione può modificare le nomenclature condivise.');
+      const clean = labels && typeof labels === 'object' && !Array.isArray(labels) ? labels : {};
+      const { error } = await supabase.from('ui_preferences').upsert({ id: 'global', labels: clean, updated_by: currentUser.id, updated_at: new Date().toISOString() }, { onConflict: 'id' });
+      if (error) throw error;
+      sharedLabels = clean;
+      return true;
+    },
     related: (type, id) => {
       const out = [];
       const seen = {};
