@@ -29,7 +29,7 @@
   const ORIGINAL_LABELS = {};
   (window.navGroups || []).forEach((group, gi) => { ORIGINAL_LABELS["nav.group." + gi] = group.label; (group.items || []).forEach(item => ORIGINAL_LABELS["nav.item." + item.type] = item.label); });
   Object.keys(S).forEach(type => { const entity = S[type]; ORIGINAL_LABELS["entity." + type + ".title"] = entity.title; ORIGINAL_LABELS["entity." + type + ".plural"] = entity.plural; (entity.fields || []).forEach(field => { if (field.label) ORIGINAL_LABELS["field." + type + "." + field.key] = field.label; }); });
-  function applyCustomLabels() { const labels = Store.getSharedLabels ? Store.getSharedLabels() : {}; (window.navGroups || []).forEach((group, gi) => { group.label = labels["nav.group." + gi] || ORIGINAL_LABELS["nav.group." + gi]; (group.items || []).forEach(item => { item.label = labels["nav.item." + item.type] || ORIGINAL_LABELS["nav.item." + item.type]; }); }); Object.keys(S).forEach(type => { const entity = S[type]; entity.title = labels["entity." + type + ".title"] || ORIGINAL_LABELS["entity." + type + ".title"]; entity.plural = labels["entity." + type + ".plural"] || ORIGINAL_LABELS["entity." + type + ".plural"]; (entity.fields || []).forEach(field => { if (field.label) field.label = labels["field." + type + "." + field.key] || ORIGINAL_LABELS["field." + type + "." + field.key]; }); }); }
+  function applyCustomLabels() { const labels = Store.getSharedLabels ? Store.getSharedLabels() : {}; (window.navGroups || []).forEach((group, gi) => { group.label = labels["nav.group." + gi] || ORIGINAL_LABELS["nav.group." + gi]; (group.items || []).forEach(item => { item.label = labels["nav.item." + item.type] || ORIGINAL_LABELS["nav.item." + item.type]; }); }); Object.keys(S).forEach(type => { const entity = S[type]; entity.title = labels["entity." + type + ".title"] || ORIGINAL_LABELS["entity." + type + ".title"]; entity.plural = labels["entity." + type + ".plural"] || ORIGINAL_LABELS["entity." + type + ".plural"]; }); }
   function hashPart(href) { return esc(href); }
   function itemHref(type, id) { return "#/item/" + type + "/" + encodeURIComponent(id); }
   function listHref(type) { return "#/list/" + type; }
@@ -1614,7 +1614,7 @@
       '<button class="btn btn-small" data-action="field-edit" data-type="' + esc(type) + '" data-key="' + esc(r.key) + '">Modifica</button><button class="btn btn-small btn-danger" data-action="field-delete" data-type="' + esc(type) + '" data-key="' + esc(r.key) + '" data-custom="' + (r.custom?'1':'0') + '">Elimina</button>') +
       '</div></div>';
     return '<div class="field-manager"><div class="field-manager-toolbar"><label>Sezione del CRM<select id="field-manager-section">' +
-      Object.keys(S).filter(t=>t!=="users").map(t=>'<option value="' + esc(t) + '"' + (t===type?' selected':'') + '>' + esc(S[t].plural) + '</option>').join("") +
+      Object.keys(S).map(t=>'<option value="' + esc(t) + '"' + (t===type?' selected':'') + '>' + esc(S[t].plural) + '</option>').join("") +
       '</select></label><button class="btn btn-primary" data-action="field-add" data-type="' + esc(type) + '">+ Aggiungi campo</button></div>' +
       '<p class="small muted">Gestisci i campi della sezione selezionata. Le modifiche sono condivise tra i PC autorizzati.</p>' +
       '<div class="managed-field-list">' + (active.length?active.map(rowHTML).join(""):'<div class="empty small">Nessun campo attivo.</div>') + '</div>' +
