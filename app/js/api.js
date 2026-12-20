@@ -372,7 +372,7 @@ let lastSaveError = null;
       // l'interfaccia li chiama 'users' (con i campi vuoti di passwordHash)
       if (entity === 'users') {
         localCache.set('users', records.map(function (p) {
-          return Object.assign({}, p, { passwordHash: '' });
+          return Object.assign({}, p, { name: p.fullName || p.name || p.email, passwordHash: '' });
         }));
       } else {
         localCache.set(entity, records);
@@ -994,7 +994,7 @@ let lastSaveError = null;
         currentUserId: currentUser?.id,
         entities,
         users: (getEntityCache('users') || []).map(p => ({
-          id: p.id, name: p.full_name || p.name, email: p.email, role: p.role, active: p.active, passwordHash: ''
+          id: p.id, name: p.fullName || p.name || p.email, email: p.email, role: p.role, active: p.active, passwordHash: ''
         })),
         audit: [],
         settings: { options: {} }
