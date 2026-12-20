@@ -1525,14 +1525,17 @@
       case "confirm-contact-import": {
         const rows=(pendingContactImport||[]).filter(x=>!x.errors.length);
         if(!rows.length){toast("Non ci sono contatti validi da importare.","err");break;}
-        el.disabled=true; let imported=0, failed=[];
-        for(const row of rows){
-          try { await Store.create("contacts",{kind:row.kind,name:row.name,email:row.email||null,phone:row.phone||null,address:row.address||null,website:row.website||null,role:row.role||null,tagsText:row.tagsText||null,description:row.description||null,notes:row.notes||null,certainty:row.certainty||"Da verificare"}); imported++; }
-          catch(err){failed.push("Riga "+row.row+": "+err.message);}
-        }
-        pendingContactImport=null; closeModal(); render();
-        toast("Importati "+imported+" contatti"+(failed.length?"; "+failed.length+" non importati.":"."),failed.length?"err":"ok");
-        if(failed.length) alert("Alcune righe non sono state importate:\n"+failed.slice(0,10).join("\n"));
+        el.disabled=true;
+        (async function(){
+          let imported=0, failed=[];
+          for(const row of rows){
+            try { await Store.create("contacts",{kind:row.kind,name:row.name,email:row.email||null,phone:row.phone||null,address:row.address||null,website:row.website||null,role:row.role||null,tagsText:row.tagsText||null,description:row.description||null,notes:row.notes||null,certainty:row.certainty||"Da verificare"}); imported++; }
+            catch(err){failed.push("Riga "+row.row+": "+err.message);}
+          }
+          pendingContactImport=null; closeModal(); await Store.refreshEntityCache("contacts"); render();
+          toast("Importati "+imported+" contatti"+(failed.length?"; "+failed.length+" non importati.":"."),failed.length?"err":"ok");
+          if(failed.length) alert("Alcune righe non sono state importate:\\n"+failed.slice(0,10).join("\\n"));
+        })().catch(err=>{el.disabled=false;toast("Errore durante l'importazione: "+err.message,"err");});
         break;
       }
       case "export-type": {
