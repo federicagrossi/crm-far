@@ -1536,8 +1536,15 @@
       case "quote-new": openForm("payments", null, { memberId: el.dataset.id }); break;
       case "del": {
         const type = el.dataset.type, id = el.dataset.id;
-        confirmBox("Eliminare questa scheda? L’operazione non può essere annullata.", function () {
-          Store.remove(type, id); render(); toast("Scheda eliminata.", "ok");
+        confirmBox("Eliminare questa scheda? L’operazione non può essere annullata.", async function () {
+          try {
+            await Api.remove(type, id);
+            render();
+            toast("Scheda eliminata correttamente.", "ok");
+          } catch (err) {
+            render();
+            toast("Eliminazione non riuscita: " + (err && err.message ? err.message : err), "err");
+          }
         });
         break;
       }
