@@ -416,7 +416,7 @@
     const rows = [
       CONTACT_IMPORT_HEADERS,
       ["Persona","Mario Rossi","mario.rossi@example.it","+39 333 1234567","Via Roma 1, Napoli","https://esempio.it","Responsabile innovazione","Pubblica amministrazione, Innovazione","Breve descrizione","Nota interna","Da verificare"],
-      ["Organizzazione","Comune di Esempio","","081 123456","Piazza Municipio 1, Napoli","https://comune.esempio.it","Ente pubblico","PA, Territorio","Descrizione organizzazione","","Verificato"]
+      ["Organizzazione","Comune di Esempio","","081 123456","Piazza Municipio 1, Napoli","https://comune.esempio.it","Ente pubblico","PA, Territorio","Descrizione organizzazione","","Documentato"]
     ];
     const csv = "\uFEFF" + rows.map(row => row.map(v => '"' + String(v).replace(/"/g,'""') + '"').join(";")).join("\r\n");
     downloadText("modello_importazione_contatti.csv", csv, "text/csv;charset=utf-8");
@@ -479,7 +479,7 @@
     const rows = Store.list(type);
     const canNew = type === "users" ? Store.canAdmin() : Store.canEdit();
     const actions = (canNew ? '<button class="btn btn-primary" data-action="new" data-type="' + esc(type) + '">+ Nuovo/a</button>' : "") +
-      (type === "contacts" && canNew ? '<button class="btn" data-action="contact-import-template">Scarica modello Excel</button><button class="btn" data-action="contact-import-open">Importa contatti</button><input id="contact-import-file" type="file" accept=".csv,text/csv" hidden>' : "") +
+      (type === "contacts" && canNew ? '<button class="btn" data-action="contact-import-template">Scarica modello CSV per Excel</button><button class="btn" data-action="contact-import-open">Importa contatti</button><input id="contact-import-file" type="file" accept=".csv,text/csv" hidden>' : "") +
       '<button class="btn" data-action="export-type" data-type="' + esc(type) + '">Esporta Excel (CSV)</button>';
 
     let table;
