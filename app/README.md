@@ -8,24 +8,19 @@ Una piattaforma digitale per raccogliere e valorizzare la memoria organizzativa 
 
 ## Come si apre
 
-1. Apri la cartella `app`.
-2. Fai doppio clic su **`index.html`**: si apre nel browser, senza installazioni.
-3. Funziona su computer e tablet. È consigliato Google Chrome o Microsoft Edge.
-
-Non serve una connessione internet e non serve avviare alcun programma aggiuntivo.
+- Nella versione installata, avvia **CRM Fondazione Ampioraggio** dal collegamento sul Desktop o dal menu Start.
+- Per avviare il progetto dal codice sorgente, usa `npm install` e poi `npm start` dalla cartella principale.
+- È necessaria una connessione internet per accedere al database condiviso e sincronizzare i dati.
 
 Il pulsante **☰** in alto a sinistra nasconde e riapre il menu laterale: la sidebar scorre via verso sinistra e lo spazio torna al contenuto centrale, poi rientra dalla stessa posizione. Il punto in cui avevi scorso la sidebar resta memorizzato, anche su computer e tablet.
 
 ## Primo accesso
 
-All'apertura appare la schermata di accesso. L'app contiene alcuni **dati di esempio** (nomi e indirizzi evidentemente finti) per mostrare come funziona.
+All'apertura appare la schermata di accesso. Gli account sono gestiti tramite Supabase Auth e vengono creati/invitati dalla persona amministratrice del progetto. Non esiste una password iniziale condivisa.
 
-- Utente di esempio: **Direzione (esempio)**
-- Password iniziale: **`admin`**
-
-Dopo averlo usato, puoi:
-- cambiare la password creando un nuovo account (o modificando quello esistente) dalla sezione **Utenti**;
-- rimuovere i dati di esempio da **Impostazioni → Rimuovi i dati di esempio**.
+- Accedi con l'indirizzo email e la password personali.
+- Se necessario, usa il modulo di recupero password per ricevere il link di reimpostazione.
+- Gli utenti non si creano dalla schermata CRM: la gestione degli account avviene dal pannello Supabase.
 
 ## Cosa c'è dentro
 
@@ -45,11 +40,11 @@ Dopo averlo usato, puoi:
 
 ## Dove sono salvati i dati
 
-I dati restano nel browser di questo computer (`localStorage`). Chiudendo la pagina non si perdono.
+I dati anagrafici, associativi, amministrativi e progettuali sono salvati nel database condiviso Supabase: non sono legati al singolo browser o PC.
 
-Per sicurezza, usa spesso **Impostazioni → Scarica copia di sicurezza**: otterrai un file JSON che puoi ripristinare con **Ripristina da file**. Se cancelli i dati del browser senza aver fatto una copia, i dati non saranno recuperabili.
+Per sicurezza, usa **Impostazioni → Scarica copia di sicurezza** e conserva il file JSON in un luogo protetto. Il comando **Ripristina da file** è destinato al ripristino controllato di una copia completa: non usarlo per importare un semplice elenco soci.
 
-I file allegati ai documenti vengono salvati dentro il browser: per questo c'è un limite di circa 900 KB per file.
+I file allegati ai documenti sono gestiti tramite Supabase Storage. L'accesso ai documenti e ai dati economici è controllato dai permessi dell'utente.
 
 ## Accessi
 
@@ -61,7 +56,7 @@ La password è salvata nel browser con una funzione semplice: protegge l'uso quo
 
 ## Limiti di questa versione
 
-È una versione **locale**, pensata per partire subito senza costi né installazioni. Per far lavorare più persone da postazioni diverse servono un server, un database condiviso e un accesso con HTTPS. Se la Fondazione userà Odoo o un altro servizio già scelto, i dati potranno essere esportati e importati.
+È una versione desktop collegata al database cloud della Fondazione. Per usare il CRM servono connessione internet, account personale e autorizzazioni attive. I dati sono condivisi tra gli utenti autorizzati.
 
 La richiesta originale arrivata con questo progetto descriveva il CRM; il programma indicato come "target" (`chrome_proxy.exe`) è un componente di Google Chrome e non contiene dati del CRM. È stato comunque decompilato in modalità Deep: undici sue funzioni sono state lette una per una e i loro valori, formule e regole reali, con gli indirizzi, sono ora in `MECHANICS.md` (Parte A) e in `mechanics.json`, dove lo strumento di verifica li controlla (22 valori, formule e id delle prove inclusi). La rilettura ha corretto due errori precedenti: la dimensione valida di un buffer di traccia è 256…65.536 kB multipla di 4, e `ChangeTraceConfig` accetta gli stati 1 e 2. Le regole del CRM (Parte B) restano quelle della richiesta scritta, perché nel programma originale non esistono.
 
@@ -172,3 +167,18 @@ Dal cruscotto «Situazione attuale», i collegamenti a elenchi e schede si apron
 - Gli approfondimenti aperti dal cruscotto, comprese le liste, si aprono in finestre sovrapposte; i collegamenti annidati restano contestuali. La navigazione principale delle altre sezioni non è stata modificata.
 - Non è stata introdotta l'assegnazione delle attività a un responsabile. Non sono state aggiunte dipendenze esterne né modificato il modello di archiviazione dei dati CRM.
 - Verifiche eseguite: `node --check` sul JavaScript dell'interfaccia e controllo integrità ZIP. Il collaudo browser non è stato completato: il browser headless disponibile ha rifiutato l'apertura dell'app (`ERR_BLOCKED_BY_ADMINISTRATOR` / Chrome non raggiungibile).
+
+
+## Importazione soci e quote — aggiornamento 20 dicembre 2026
+
+Nella sezione **Soci** è disponibile l'importazione guidata da CSV compatibile con Excel. Il flusso crea il contatto (se non già presente), la scheda socio e una registrazione quota per ciascuna riga valida.
+
+- Scarica il modello CSV dalla sezione Soci oppure usa il file di importazione predisposto a partire dal foglio Quote.
+- Prima della conferma viene mostrata un'anteprima con controllo di campi, date, importi e possibili duplicati.
+- I contatti già esistenti vengono riutilizzati se denominazione e tipo coincidono; non vengono aggiornati. I soci già presenti e i duplicati sono esclusi.
+- La registrazione quota conserva lo stato **Da verificare**, **In attesa**, **Parzialmente pagata**, **Pagata** o **Non dovuta**. Uno stato non verificato non viene trattato come mancato pagamento e non genera avvisi di scadenza.
+- Anno, data e importo possono restare vuoti quando il prospetto non li documenta. Le date di adesione non vengono inventate.
+- L'importazione viene eseguita da una funzione PostgreSQL transazionale con permessi RLS: o viene salvato l'intero lotto oppure nessuna riga.
+- Il tipo **Pluriennale** è disponibile per registrare correttamente quote/contributi pluriennali.
+
+Il file sorgente non viene modificato. L'importazione effettiva parte solo dopo la selezione del CSV e la conferma esplicita nell'anteprima.

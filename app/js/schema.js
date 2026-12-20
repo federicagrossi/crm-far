@@ -10,7 +10,8 @@
     certainty: opts(["Documentato", "Ricostruito", "Da verificare"]),
     memberStatus: opts(["Attivo", "Non rinnovato", "Cessato", "Da verificare"]),
     memberType: opts(["Socio ordinario", "Socio sostenitore", "Socio straordinario", "Socio onorario", "Organizzazione socia", "Altro"]),
-    quoteType: opts(["Ordinaria", "Straordinaria"]),
+    quoteType: opts(["Ordinaria", "Straordinaria", "Pluriennale"]),
+    paymentStatus: opts(["Da verificare", "In attesa", "Parzialmente pagata", "Pagata", "Non dovuta"]),
     activityType: opts(["Incontro", "Riunione", "Telefonata", "Email", "Partecipazione a evento", "Decisione", "Attività svolta", "Follow-up"]),
     memberContributionType: opts(["Segnalazione di opportunità", "Presentazione di un contatto", "Proposta progettuale", "Messa in relazione tra soggetti", "Coinvolgimento di altri soci", "Altro"]),
     projectKind: opts(["Progetto", "Collaborazione"]),
@@ -94,9 +95,10 @@
       intro: "Registra quote ordinarie e straordinarie, scadenze e più versamenti parziali per la stessa quota (una riga per versamento).",
       fields: [
         f("memberId", "Socio", "ref", { ref: "members", required: true, sensitive: true }),
-        f("year", "Anno di competenza", "number", { sensitive: true, required: true }),
+        f("year", "Anno di competenza", "number", { sensitive: true }),
         f("type", "Tipo di quota", "select", { options: "quoteType", sensitive: true }),
-        f("amountDue", "Importo dovuto (€)", "currency", { sensitive: true, required: true }),
+        f("paymentStatus", "Stato del pagamento", "select", { options: "paymentStatus", sensitive: true, required: true }),
+        f("amountDue", "Importo dovuto (€)", "currency", { sensitive: true }),
         f("amountPaid", "Importo versato in questa riga (€)", "currency", { sensitive: true }),
         f("dueDate", "Scadenza", "date", { sensitive: true }),
         f("paidDate", "Data del versamento", "date", { sensitive: true }),
@@ -104,7 +106,7 @@
         f("certainty", "Attendibilità", "select", { options: "certainty", sensitive: true }),
         f("notes", "Note", "textarea", { full: true, sensitive: true })
       ],
-      columns: ["memberId", "year", "type", "amountDue", "amountPaid", "dueDate", "receipt"]
+      columns: ["memberId", "year", "type", "paymentStatus", "amountDue", "amountPaid", "dueDate", "receipt"]
     },
     activities: {
       title: "Interazione / attività", plural: "Interazioni e attività", icon: "✎", group: "relazioni",
