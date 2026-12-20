@@ -425,6 +425,8 @@ let lastSaveError = null;
       const { error } = await supabase.from('custom_field_definitions').delete().eq('entity_type', entityType).eq('field_key', fieldKey);
       if (error) throw error;
       customFieldDefinitions = customFieldDefinitions.filter(x => !(x.entityType === entityType && x.fieldKey === fieldKey));
+      for (const [cacheKey, values] of customFieldValues.entries()) if (cacheKey.startsWith(entityType + ':')) { delete values[fieldKey]; if (!Object.keys(values).length) customFieldValues.delete(cacheKey); }
+      (localCache.get(entityType) || []).forEach(record => { if (record.customFields) delete record.customFields[fieldKey]; delete record[fieldKey]; });
     } else {
       await saveCustomFieldDefinition(Object.assign({}, def, { archived: true }));
     }
