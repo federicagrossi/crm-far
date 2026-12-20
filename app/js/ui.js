@@ -516,11 +516,31 @@
     return out.slice(1).map((cells,i)=>{const r={_row:i+2};header.forEach((key,j)=>{if(key)r[key]=cells[j]||"";});return r;});
   }
   function parseImportDate(value) {
-    const s=String(value||"").trim(); if(!s)return "";
-    let m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-    if(m){const iso=m[1]+"-"+String(m[2]).padStart(2,"0")+"-"+String(m[3]).padStart(2,"0");const d=new Date(iso+"T00:00:00");return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===iso?iso:null;}
-    m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
-    if(m){const iso=m[3]+"-"+String(m[2]).padStart(2,"0")+"-"+String(m[1]).padStart(2,"0");const d=new Date(iso+"T00:00:00");return d.toISOString().slice(0,10)===iso?iso:null;}
+    const s=String(value??"").trim();
+    if(!s)return "";
+    const validISO=(y,mo,d)=>{
+      const year=Number(y), month=Number(mo), day=Number(d);
+      if(!Number.isInteger(year)||year<1900||year>2200||month<1||month>12||day<1||day>31)return null;
+      const dt=new Date(Date.UTC(year,month-1,day));
+      if(dt.getUTCFullYear()!==year||dt.getUTCMonth()!==month-1||dt.getUTCDate()!==day)return null;
+      return year+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
+    };
+    let m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/);
+    if(m)return validISO(m[1],m[2],m[3]);
+    m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2}|\d{4})$/);
+    if(m){
+      let year=Number(m[3]);
+      if(m[3].length===2)year+=year>=70?1900:2000;
+      return validISO(year,m[2],m[1]);
+    }
+    // Excel serial date (1900 date system), accepted only as a whole day.
+    if(/^\d{5}(?:\.0+)?$/.test(s)){
+      const serial=Math.floor(Number(s));
+      if(serial>=1&&serial<=109574){
+        const dt=new Date(Date.UTC(1899,11,30)+serial*86400000);
+        return validISO(dt.getUTCFullYear(),dt.getUTCMonth()+1,dt.getUTCDate());
+      }
+    }
     return null;
   }
   function parseImportMoney(value) {
