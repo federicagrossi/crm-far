@@ -566,12 +566,7 @@ CREATE INDEX idx_audit_action ON public.audit_log(action);
 ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY audit_log_direttore_read ON public.audit_log
-FOR SELECT USING (
-    EXISTS (
-        SELECT 1 FROM public.profiles p
-        WHERE p.id = auth.uid() AND p.role = 'direttore' AND p.active
-    )
-);
+FOR SELECT USING (public.is_direttore());
 
 -- Nessuna policy INSERT/UPDATE/DELETE: solo trigger/server può scrivere
 
@@ -615,12 +610,17 @@ ALTER TABLE public.settings ENABLE ROW LEVEL SECURITY;
 -- ============================================================
 -- Restituisce il ruolo dell'utente corrente da public.profiles
 CREATE OR REPLACE FUNCTION public.current_user_role()
-RETURNS user_role LANGUAGE sql STABLE AS $$
+RETURNS public.user_role
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public, auth
+AS $
     SELECT COALESCE(
-        (SELECT role FROM public.profiles WHERE id = auth.uid() AND active),
-        'collaboratore'::user_role
+        (SELECT p.role FROM public.profiles AS p WHERE p.id = auth.uid() AND p.active),
+        'collaboratore'::public.user_role
     );
-$$;
+$;
 
 -- Verifica se l'utente corrente ha almeno il ruolo richiesto
 -- Gerarchia: direttore > segreteria > collaboratore
@@ -646,19 +646,34 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
 $$;
 
 CREATE OR REPLACE FUNCTION public.can_edit_data()
-RETURNS boolean LANGUAGE sql STABLE AS $$
-    SELECT can_edit FROM public.profiles WHERE id = auth.uid() AND active;
-$$;
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public, auth
+AS $
+    SELECT p.can_edit FROM public.profiles AS p WHERE p.id = auth.uid() AND p.active;
+$;
 
 CREATE OR REPLACE FUNCTION public.can_finance()
-RETURNS boolean LANGUAGE sql STABLE AS $$
-    SELECT can_finance FROM public.profiles WHERE id = auth.uid() AND active;
-$$;
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public, auth
+AS $
+    SELECT p.can_finance FROM public.profiles AS p WHERE p.id = auth.uid() AND p.active;
+$;
 
 CREATE OR REPLACE FUNCTION public.can_admin()
-RETURNS boolean LANGUAGE sql STABLE AS $$
-    SELECT can_admin FROM public.profiles WHERE id = auth.uid() AND active;
-$$;
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public, auth
+AS $
+    SELECT p.can_admin FROM public.profiles AS p WHERE p.id = auth.uid() AND p.active;
+$;
 
 -- ============================================================
 -- POLICY: PROFILES (utenti) - Solo Direttore gestisce utenti
@@ -792,8 +807,13 @@ FOR DELETE USING (public.is_direttore());
 -- POLICY: RESULTS - Tutti leggono (vista pubblica senza economic_impact),
 -- Dir+Seg scrivono sulla tabella completa
 -- ============================================================
-CREATE POLICY results_auth_read ON public.results
-FOR SELECT USING (auth.role() = 'authenticated');
+-- La tabella completa è riservata a Direttore e Segreteria.
+-- I Collaboratori leggono esclusivamente la vista results_public,
+-- che espone solo colonne non sensibili.
+CREATE POLICY results_finance_read ON public.results
+FOR SELECT USING (public.can_finance() OR public.is_direttore());
+
+GRANT SELECT ON public.results_public TO authenticated;
 
 CREATE POLICY results_write ON public.results
 FOR INSERT WITH CHECK (public.can_edit_data());
@@ -867,7 +887,11 @@ FOR ALL USING (public.is_direttore()) WITH CHECK (public.is_direttore());
 -- TRIGGER AUDIT LOG AUTOMATICO (su tabelle dati principali)
 -- ============================================================
 CREATE OR REPLACE FUNCTION public.audit_trigger()
-RETURNS trigger LANGUAGE plpgsql AS $$
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, auth
+AS $
 DECLARE
     v_user_id uuid := auth.uid();
     v_user_email citext;
