@@ -413,8 +413,12 @@ let lastSaveError = null;
 
   async function removeCustomFieldDefinition(entityType, fieldKey) {
     if (!canAdmin()) throw new Error('Solo l’amministrazione può gestire i campi.');
-    const def = customFieldDefinitions.find(x => x.entityType === entityType && x.fieldKey === fieldKey);
-    if (!def) throw new Error('Campo non trovato.');
+    let def = customFieldDefinitions.find(x => x.entityType === entityType && x.fieldKey === fieldKey);
+    if (!def) {
+      const base = (window.SCHEMA?.[entityType]?.fields || []).find(x => x.key === fieldKey);
+      if (!base) throw new Error('Campo non trovato.');
+      def = { entityType, fieldKey, label: base.label, fieldType: base.type, options: [], required: !!base.required, fullWidth: !!base.full, sortOrder: 0, isCustom: false, archived: false };
+    }
     if (def.isCustom) {
       const { error: valuesError } = await supabase.from('custom_field_values').delete().eq('entity_type', entityType).eq('field_key', fieldKey);
       if (valuesError) throw valuesError;
