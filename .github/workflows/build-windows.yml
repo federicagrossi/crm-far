@@ -43,9 +43,9 @@ jobs:
       - name: Pubblica release per aggiornamento automatico
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.1
+          tag_name: v1.0.2
           target_commitish: ${{ github.sha }}
-          name: CRM Fondazione Ampioraggio v1.0.1
+          name: CRM Fondazione Ampioraggio v1.0.2
           generate_release_notes: true
           files: |
             dist/*.exe
