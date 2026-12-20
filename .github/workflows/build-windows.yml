@@ -29,6 +29,9 @@ jobs:
       - name: Installa dipendenze
         run: npm install
 
+      - name: Controlla la sintassi dell'app desktop
+        run: node --check desktop/main.cjs
+
       - name: Crea installer Windows
         run: npm run dist:win
 
