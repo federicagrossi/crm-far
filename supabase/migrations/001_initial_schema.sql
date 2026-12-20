@@ -533,7 +533,7 @@ FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 -- ============================================================
 -- 13. USERS (Alias per compatibilità - mappato su profiles)
 -- ============================================================
-CREATE VIEW public.users AS
+CREATE VIEW public.users WITH (security_invoker = true) AS
 SELECT
     id, email, full_name as name, role,
     can_finance, can_edit, can_admin, can_see, visible_fields,
