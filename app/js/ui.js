@@ -1599,7 +1599,7 @@
   }
   let fieldManagerSection = "contacts";
   function fieldManagerHTML(type) {
-    const base = (S[type]?.fields || []);
+    const base = (S[type]?.fields || []).filter(f=>f.type!=="hidden" && f.key!=="password");
     const defs = Store.getFieldDefinitions(type);
     const rows = base.map((field, index) => {
       const def = defs.find(d => d.fieldKey === field.key);
