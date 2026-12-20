@@ -292,6 +292,7 @@ let lastSaveError = null;
           } else {
             currentProfile = null;
           }
+          await loadSharedLabels();
           if (previousUserId !== currentUserId) {
             clearCache();
             if (isInitialized && currentUser) {

@@ -1888,6 +1888,7 @@
   }
   function onChange(e) {
     const t = e.target;
+    if (t && (t.id === 'appearance-theme' || t.id === 'appearance-palette')) { saveAppearancePreference(t.id === 'appearance-theme' ? 'theme' : 'palette', t.value); applyAppearance(); return; }
     if (t && (t.id === "list-sort" || (t.matches && t.matches(".list-filter")))) { applyListControls(); return; }
     if (t && t.matches && t.matches('input[type="checkbox"][data-multi]')) {
       refreshMultiSelect(t.dataset.multi);
