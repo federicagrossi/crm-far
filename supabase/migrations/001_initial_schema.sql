@@ -565,10 +565,7 @@ CREATE INDEX idx_audit_action ON public.audit_log(action);
 -- RLS: solo Direttore può leggere audit_log
 ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY audit_log_direttore_read ON public.audit_log
-FOR SELECT USING (public.is_direttore());
-
--- Nessuna policy INSERT/UPDATE/DELETE: solo trigger/server può scrivere
+-- Policy audit_log spostata dopo le helper functions RLS.
 
 -- ============================================================
 -- SETTINGS (Configurazioni globali chiave-valore - solo Direttore)
@@ -679,6 +676,11 @@ $$;
 -- POLICY: PROFILES (utenti) - Solo Direttore gestisce utenti
 -- ============================================================
 -- Ognuno vede il proprio profilo; Direttore vede tutti
+CREATE POLICY audit_log_direttore_read ON public.audit_log
+FOR SELECT USING (public.is_direttore());
+
+-- Nessuna policy INSERT/UPDATE/DELETE: solo trigger/server può scrivere
+
 CREATE POLICY profiles_self_read ON public.profiles
 FOR SELECT USING (id = auth.uid() OR public.is_direttore());
 
