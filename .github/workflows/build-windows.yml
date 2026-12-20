@@ -4,15 +4,14 @@ on:
   push:
     branches:
       - desktop-app
-    paths:
-      - "app/**"
-      - "desktop/**"
-      - "package.json"
-      - ".github/workflows/build-windows.yml"
+    tags:
+      - "v*"
+    paths-ignore:
+      - "DESKTOP-WINDOWS.md"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-windows:
@@ -25,6 +24,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
 
       - name: Installa dipendenze
         run: npm install
@@ -32,13 +32,25 @@ jobs:
       - name: Controlla la sintassi dell'app desktop
         run: node --check desktop/main.cjs
 
-      - name: Crea installer Windows
+      - name: Crea installer Windows e metadati aggiornamento
         run: npm run dist:win -- --publish never
 
       - name: Pubblica installer come artefatto scaricabile
+        if: startsWith(github.ref, 'refs/heads/')
         uses: actions/upload-artifact@v4
         with:
           name: CRM-Fondazione-Ampioraggio-Windows
-          path: dist/*.exe
+          path: dist/*
           if-no-files-found: error
           retention-days: 30
+
+      - name: Pubblica release per aggiornamento automatico
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: CRM Fondazione Ampioraggio ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/*.exe
+            dist/latest.yml
+            dist/*.blockmap
