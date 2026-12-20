@@ -373,7 +373,7 @@ let lastSaveError = null;
   async function resetPassword(email) {
     await init();
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: window.location.origin + '/auth/callback'
+      redirectTo: window.location.origin
     });
     if (error) throw new Error(error.message);
   }
