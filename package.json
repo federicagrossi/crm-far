@@ -28,7 +28,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "artifactName": "CRM-Fondazione-Ampioraggio-Setup-${version}.${ext}"
@@ -40,6 +42,17 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "CRM Fondazione Ampioraggio"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "federicagrossi",
+        "repo": "crm-far",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.6.2"
   }
 }
