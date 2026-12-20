@@ -472,7 +472,7 @@ let lastSaveError = null;
       const records = (data || []).map(row => {
         const record = toCamelCase(row);
         const values = customFieldValues.get(entity + ':' + record.id);
-        if (values) record.customFields = Object.assign({}, values);
+        if (values) { record.customFields = Object.assign({}, values); Object.assign(record, values); }
         return record;
       });
       // Reticolo di identità: gli utenti restano nella tabella profiles ma
@@ -753,6 +753,7 @@ let lastSaveError = null;
     // Converte camelCase (JS) -> snake_case (DB)
     const customValues = Object.assign({}, record.customFields || {});
     const baseRecord = Object.assign({}, record); delete baseRecord.customFields;
+    customFieldDefinitions.filter(d=>d.entityType===entity && d.isCustom).forEach(d=>delete baseRecord[d.fieldKey]);
     const snakeRecord = normalizeRecord(entity, baseRecord);
     
     const payload = {
@@ -769,7 +770,7 @@ let lastSaveError = null;
 
     // Converte risposta snake_case -> camelCase per cache
     const camelData = toCamelCase(data);
-    if (Object.keys(customValues).length) { await saveCustomFieldValues(entity, camelData.id, customValues); camelData.customFields = customValues; }
+    if (Object.keys(customValues).length) { await saveCustomFieldValues(entity, camelData.id, customValues); camelData.customFields = customValues; Object.assign(camelData, customValues); }
     if (entity === 'documents' && current.storagePath && changes.storagePath && current.storagePath !== changes.storagePath) {
       const { error: oldFileError } = await supabase.storage.from('crm-documents').remove([current.storagePath]);
       if (oldFileError) console.warn('[API] Vecchio allegato da ripulire:', oldFileError.message);
@@ -793,6 +794,7 @@ let lastSaveError = null;
     // Converte camelCase -> snake_case
     const customValues = Object.assign({}, changes.customFields || {});
     const baseChanges = Object.assign({}, changes); delete baseChanges.customFields;
+    customFieldDefinitions.filter(d=>d.entityType===entity && d.isCustom).forEach(d=>delete baseChanges[d.fieldKey]);
     const snakeChanges = normalizeRecord(entity, baseChanges);
     
     const payload = {
@@ -819,7 +821,7 @@ let lastSaveError = null;
 
     // Converte risposta
     const camelData = toCamelCase(data);
-    if (Object.keys(customValues).length) { await saveCustomFieldValues(entity, id, customValues); camelData.customFields = Object.assign({}, current.customFields || {}, customValues); }
+    if (Object.keys(customValues).length) { await saveCustomFieldValues(entity, id, customValues); camelData.customFields = Object.assign({}, current.customFields || {}, customValues); Object.assign(camelData, customValues); }
 
     // Aggiorna cache
     const cache = getEntityCache(entity);
