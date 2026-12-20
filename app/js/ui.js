@@ -533,7 +533,7 @@
       '<button class="btn" data-action="edit" data-type="' + esc(type) + '" data-id="' + esc(id) + '">Modifica</button>' +
       '<button class="btn" data-action="addlink" data-type="' + esc(type) + '" data-id="' + esc(id) + '">Collega a…</button>' +
       '<button class="btn" data-action="adddoc" data-type="' + esc(type) + '" data-id="' + esc(id) + '">Aggiungi documento</button>' +
-      '<button class="btn btn-danger" data-action="del" data-type="' + esc(type) + '" data-id="' + esc(id) + '">Elimina</button>' : "");
+      (Store.canAdmin() ? '<button class="btn btn-danger" data-action="del" data-type="' + esc(type) + '" data-id="' + esc(id) + '">Elimina</button>' : '') : "");
 
     const detail = '<section class="panel"><div class="panel-head"><h2>Dati della scheda</h2></div><div class="panel-body"><div class="detail-grid">' +
       fields.map((f) => '<div class="detail-field ' + (f.full ? "full" : "") + '" style="' + (f.full ? "grid-column:1/-1" : "") + '"><div class="k">' + esc(f.label) + '</div><div class="v">' + valueHTML(f, rec) + "</div></div>").join("") +
