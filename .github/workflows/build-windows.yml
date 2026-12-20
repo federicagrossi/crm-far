@@ -53,18 +53,7 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
           "tag=v$version" >> $env:GITHUB_OUTPUT
 
-      - name: Verifica se la release è già stata pubblicata
-        id: release-check
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: pwsh
-        run: |
-          gh release view ${{ steps.app-version.outputs.tag }} --repo ${{ github.repository }} *> $null
-          if ($LASTEXITCODE -eq 0) { "exists=true" >> $env:GITHUB_OUTPUT }
-          else { "exists=false" >> $env:GITHUB_OUTPUT }
-
       - name: Pubblica release per aggiornamento automatico
-        if: steps.release-check.outputs.exists != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.app-version.outputs.tag }}
