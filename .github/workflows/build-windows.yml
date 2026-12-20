@@ -1,0 +1,41 @@
+name: Build CRM Windows
+
+on:
+  push:
+    branches:
+      - desktop-app
+    paths:
+      - "app/**"
+      - "desktop/**"
+      - "package.json"
+      - ".github/workflows/build-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Scarica il repository
+        uses: actions/checkout@v4
+
+      - name: Configura Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Installa dipendenze
+        run: npm install
+
+      - name: Crea installer Windows
+        run: npm run dist:win
+
+      - name: Pubblica installer come artefatto scaricabile
+        uses: actions/upload-artifact@v4
+        with:
+          name: CRM-Fondazione-Ampioraggio-Windows
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
