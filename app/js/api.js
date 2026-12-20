@@ -934,7 +934,7 @@ let lastSaveError = null;
     resetPassword: async (email) => { await resetPassword(email); },
     updatePassword: async (password) => { await updatePassword(password); },
     isPasswordRecovery,
-    currentUser: getCurrentUser,
+    currentUser: () => { const p = getCurrentProfile(); if (!p) return null; const roles = { segreteria: 'Segreteria', direttore: 'Direttore', collaboratore: 'Collaboratore' }; return Object.assign({}, p, { name: p.full_name || p.name || p.email || 'Utente', role: roles[String(p.role || '').toLowerCase()] || p.role || 'Utente' }); },
     role: getRole,
     canFinance, canEdit, canAdmin,
     canSee: (type) => { if (type === 'users' || type === 'audit' || type === 'settings') return canAdmin(); return !!currentUser ? ENTITIES.includes(type) : false; },
