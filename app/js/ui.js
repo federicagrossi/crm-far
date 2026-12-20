@@ -749,7 +749,7 @@
     // collegamenti espliciti già presenti nei dati, senza dedurre partecipazioni.
     if (type === "members") {
       const engagementYear = new Date().getFullYear();
-      const engagement = Store.engagementRecords(id, engagementYear);
+      const engagement = memberEngagementSummary(id, engagementYear);
       const contactId = rec.contactId;
       const events = Store.list("events").filter((e) =>
         (Array.isArray(e.members) && e.members.includes(id)) ||
@@ -765,11 +765,11 @@
       const linkedRows = (items) => items.length
         ? '<ul class="member-linked-list">' + items.map((r) => '<li><a href="' + hashPart(itemHref(r.type, r.id)) + '">' + esc(r.label) + '</a></li>').join("") + '</ul>'
         : '<span class="muted">Nessun collegamento registrato</span>';
-      extra += '<section class="panel"><div class="panel-head"><h2>Engagement · ' + engagementYear + '</h2><span class="badge">' + engagement.totalScore + '%</span></div><div class="panel-body">' +
+      extra += '<section class="panel"><div class="panel-head"><h2>Engagement · ' + engagementYear + '</h2><span class="badge">' + engagement.records.length + ' attività collegate</span></div><div class="panel-body">' +
         '<div class="cards">' +
-        '<div class="card"><div class="label">Partecipazione</div><div class="value">' + engagement.participationScore + '%</div><div class="small muted">' + engagement.participationPoints + ' / 50 punti</div></div>' +
-        '<div class="card"><div class="label">Contributo</div><div class="value">' + engagement.contributionScore + '%</div><div class="small muted">' + engagement.contributionPoints + ' / 50 punti</div></div>' +
-        '</div><p class="small muted">Indicatore interno: 50% partecipazione + 50% contributo. Il punteggio è limitato a 100 per componente; decorre dalla data di adesione. I collegamenti generici non classificati non concorrono al calcolo.</p>' +
+        '<div class="card"><div class="label">Partecipazioni esplicite</div><div class="value">' + engagement.participation.length + '</div></div>' +
+        '<div class="card"><div class="label">Contributi espliciti</div><div class="value">' + engagement.contributions.length + '</div></div>' +
+        '</div><p class="small muted">Riepilogo basato sui collegamenti espliciti registrati. Non viene attribuito un punteggio percentuale perché non è ancora definita una regola di calcolo condivisa. I collegamenti generici sono mostrati separatamente.</p>' +
         '<div class="cards">' +
         '<div class="card"><div class="label">Eventi collegati</div><div class="value">' + events.length + '</div></div>' +
         '<div class="card"><div class="label">Attività registrate</div><div class="value">' + activities.length + '</div></div>' +
@@ -786,7 +786,7 @@
         (sharedActivities.length ? '<div class="timeline">' + sharedActivities.map((a) => '<div class="timeline-item"><div class="t-date">' + Store.fmtDate(a.date) + ' · ' + esc(a.contributionType || "Contributo segnalato") + '</div><div class="t-title"><a href="' + hashPart(itemHref("activities", a.id)) + '">' + esc(a.title) + '</a></div>' + (a.description ? '<div class="small">' + esc(a.description.slice(0, 180)) + '</div>' : '') + '<div class="small muted">Persone: ' + esc((a.people || []).map((x) => Store.labelFor("contacts", x)).join(", ") || "—") + ' · Organizzazioni: ' + esc((a.orgs || []).map((x) => Store.labelFor("contacts", x)).join(", ") || "—") + '</div></div>').join("") + '</div>' : '<span class="muted">Nessun contributo o opportunità condivisa registrato/a da questo socio.</span>') +
         '</div></div>' +
         '<div class="detail-grid member-contribution-grid"><div class="detail-field"><div class="k">Attività conteggiate nella partecipazione</div><div class="v">' + (engagement.participation.length ? '<ul class="member-linked-list">' + engagement.participation.map((x) => '<li>' + esc(Store.fmtDate(x.date)) + ' · ' + esc(x.title) + ' — ' + x.points + ' pt</li>').join('') + '</ul>' : '<span class="muted">Nessuna attività classificata</span>') + '</div></div><div class="detail-field"><div class="k">Contributi conteggiati</div><div class="v">' + (engagement.contributions.length ? '<ul class="member-linked-list">' + engagement.contributions.map((x) => '<li>' + esc(Store.fmtDate(x.date)) + ' · ' + esc(x.title) + ' — ' + x.points + ' pt (' + esc(x.reason) + ')</li>').join('') + '</ul>' : '<span class="muted">Nessun contributo classificato</span>') + '</div></div>' +
-        (engagement.unclassified.length ? '<div class="detail-field full"><div class="k">Collegamenti da classificare · esclusi dal punteggio</div><div class="v">' + engagement.unclassified.map((x) => '<span class="chip">' + esc(Store.fmtDate(x.date)) + ' · ' + esc(x.title) + '</span>').join(' ') + '</div></div>' : '') + '</div>' +
+        (engagement.unclassified.length ? '<div class="detail-field full"><div class="k">Collegamenti generici non classificati</div><div class="v">' + engagement.unclassified.map((x) => '<span class="chip">' + esc(Store.fmtDate(x.date)) + ' · ' + esc(x.title) + '</span>').join(' ') + '</div></div>' : '') + '</div>' +
         '</div><p class="small muted">I conteggi includono soltanto partecipazioni e contributi esplicitamente classificati. I contributi condivisi sono distinti dalla semplice partecipazione e richiedono l’indicazione esplicita del socio.</p>' +
         '</div></section>';
     }
@@ -1155,6 +1155,25 @@
     }
     return { from: reportPeriod.from || "", to: reportPeriod.to || "", label: "Dal " + (reportPeriod.from ? Store.fmtDate(reportPeriod.from) : "—") + " al " + (reportPeriod.to ? Store.fmtDate(reportPeriod.to) : "—") };
   }
+  // Sintesi trasparente dell'engagement: usa solo collegamenti espliciti già salvati.
+  // Non attribuisce punteggi percentuali in assenza di una regola di calcolo condivisa.
+  function memberEngagementSummary(memberId, year) {
+    const bounds = year ? { from: Number(year) + "-01-01", to: Number(year) + "-12-31" } : null;
+    const records = Store.list("activities").filter((a) => {
+      if (bounds && !inReportPeriod(a.date, bounds)) return false;
+      return (Array.isArray(a.participatingMembers) && a.participatingMembers.includes(memberId)) ||
+        (Array.isArray(a.contributingMembers) && a.contributingMembers.includes(memberId)) ||
+        a.proposedByMemberId === memberId ||
+        (Array.isArray(a.members) && a.members.includes(memberId));
+    });
+    const participation = records.filter((a) => Array.isArray(a.participatingMembers) && a.participatingMembers.includes(memberId));
+    const contributions = records.filter((a) =>
+      (Array.isArray(a.contributingMembers) && a.contributingMembers.includes(memberId)) || a.proposedByMemberId === memberId
+    );
+    const classified = new Set(participation.concat(contributions).map((a) => a.id));
+    const unclassified = records.filter((a) => Array.isArray(a.members) && a.members.includes(memberId) && !classified.has(a.id));
+    return { records, participation, contributions, unclassified };
+  }
   function inReportPeriod(value, bounds) {
     if (!value) return false;
     const d = String(value).slice(0, 10);
@@ -1244,21 +1263,21 @@
   }
   function engagementReportSection(members, year) {
     const rows = members.map((m) => {
-      const score = Store.engagementRecords(m.id, year);
-      return { member: m, score: score, name: Store.labelFor("contacts", m.contactId) };
+      const summary = memberEngagementSummary(m.id, year);
+      return { member: m, summary: summary, name: Store.labelFor("contacts", m.contactId) };
     });
-    const unclassifiedTotal = rows.reduce((n, r) => n + r.score.unclassified.length, 0);
+    const unclassifiedTotal = rows.reduce((n, r) => n + r.summary.unclassified.length, 0);
     const htmlRows = rows.map((r) => '<tr class="filter-row" data-search="' + esc((r.name + " " + r.member.status).toLowerCase()) + '">' +
       '<td><a href="' + hashPart(itemHref("members", r.member.id)) + '">' + esc(r.name) + '</a></td>' +
-      '<td>' + r.score.participationScore + '% <span class="small muted">(' + r.score.participationPoints + '/50 pt)</span></td>' +
-      '<td>' + r.score.contributionScore + '% <span class="small muted">(' + r.score.contributionPoints + '/50 pt)</span></td>' +
-      '<td><strong>' + r.score.totalScore + '%</strong></td>' +
-      '<td>' + (r.score.unclassified.length ? '<span class="badge warn">' + r.score.unclassified.length + ' da verificare</span>' : '—') + '</td>' +
+      '<td>' + r.summary.participation.length + '</td>' +
+      '<td>' + r.summary.contributions.length + '</td>' +
+      '<td><strong>' + r.summary.records.length + '</strong></td>' +
+      '<td>' + (r.summary.unclassified.length ? '<span class="badge warn">' + r.summary.unclassified.length + ' generici</span>' : '—') + '</td>' +
       '<td><a class="btn btn-small" href="' + hashPart(itemHref("members", r.member.id)) + '">Vedi attività</a></td></tr>').join("");
     return '<details open class="panel assembly-section engagement-report"><summary class="panel-head assembly-summary"><span class="assembly-summary-copy"><strong>Engagement dei soci · ' + year + '</strong><span class="small muted">Indicatore annuale: 50% partecipazione e 50% contributo. I record generici non classificati sono esclusi dal punteggio.</span></span><span class="badge">' + rows.length + ' soci</span></summary>' +
-      '<div class="panel-body engagement-tools"><div class="small muted">' + unclassifiedTotal + ' collegamenti da classificare in totale. Il dettaglio delle attività resta disponibile nel profilo di ciascun socio.</div>' +
+      '<div class="panel-body engagement-tools"><div class="small muted">' + unclassifiedTotal + ' collegamenti generici non classificati. I conteggi non sono punteggi percentuali e si basano solo sui collegamenti espliciti registrati.</div>' +
       '<div class="engagement-controls"><label class="engagement-search"><span class="small">Cerca un socio</span><input type="search" id="engagement-member-search" placeholder="Digita nome o cognome…" autocomplete="off"></label><button type="button" class="btn btn-small" data-action="engagement-show-all">Mostra elenco completo</button><span class="small muted" id="engagement-result-count">' + rows.length + ' soci</span></div></div>' +
-      (rows.length ? '<div class="table-wrap engagement-table-wrap" id="engagement-table-wrap" hidden><table class="table"><thead><tr><th>Socio</th><th>Partecipazione</th><th>Contributo</th><th>Engagement</th><th>Da classificare</th><th>Dettaglio</th></tr></thead><tbody>' + htmlRows + '</tbody></table></div>' : '<div class="empty small">Nessun socio registrato.</div>') + '</details>';
+      (rows.length ? '<div class="table-wrap engagement-table-wrap" id="engagement-table-wrap" hidden><table class="table"><thead><tr><th>Socio</th><th>Partecipazioni</th><th>Contributi</th><th>Attività collegate</th><th>Collegamenti generici</th><th>Dettaglio</th></tr></thead><tbody>' + htmlRows + '</tbody></table></div>' : '<div class="empty small">Nessun socio registrato.</div>') + '</details>';
   }
   function assemblyDetailsHTML() {
     const b = reportBounds();
@@ -1279,8 +1298,8 @@
     const projectRows = projects.map((p) => [p.title || "", p.kind || "", p.status || "", Store.fmtDate(p.startDate), p.referent || "", names(p.subjects)]);
     const resultRows = results.map((r) => [r.title || "", r.attribution || "", r.category || "", Store.fmtDate(r.periodStart), r.collaborationsText || "", Store.fmtNum(r.economicImpact)]);
     const engagementRows = reportPeriod.mode === "year" ? members.map((m) => {
-      const score = Store.engagementRecords(m.id, Number(reportPeriod.year));
-      return [Store.labelFor("contacts", m.contactId), score.participationScore + "%", score.contributionScore + "%", score.totalScore + "%", score.participationPoints + " / 50", score.contributionPoints + " / 50", score.unclassified.length ? score.unclassified.length + " da classificare" : "—"];
+      const score = memberEngagementSummary(m.id, Number(reportPeriod.year));
+      return [Store.labelFor("contacts", m.contactId), score.participation.length, score.contributions.length, score.records.length, score.unclassified.length];
     }) : [];
     return assemblySection("Soci e quadro associativo", "Fotografia attuale dei soci registrati; non equivale alla consistenza storica nel periodo.", memberRows, ["Socio", "Tipologia", "Adesione", "Stato", "Deleghe / incarichi"]) +
       (reportPeriod.mode === "year" ? engagementReportSection(members, Number(reportPeriod.year)) : "") +
@@ -1305,7 +1324,7 @@
     const results = Store.list("results").filter((r) => overlapsReportPeriod(r.periodStart, r.periodEnd, b));
     const names = (ids, type) => (Array.isArray(ids) ? ids : []).map((id) => Store.labelFor(type || "contacts", id)).join(", ") || "—";
     const sections = [{ title: "Soci e quadro associativo", headers: ["Socio", "Tipologia", "Adesione", "Stato", "Deleghe / incarichi"], rows: members.map((m) => [Store.labelFor("contacts", m.contactId), m.memberType || "", Store.fmtDate(m.joinDate), m.status || "", m.internalRole || ""]) }];
-    if (reportPeriod.mode === "year") sections.push({ title: "Engagement dei soci · " + reportPeriod.year, headers: ["Socio", "Partecipazione", "Contributo", "Engagement", "Partecipazione punti", "Contributo punti", "Da classificare"], rows: members.map((m) => { const x = Store.engagementRecords(m.id, Number(reportPeriod.year)); return [Store.labelFor("contacts", m.contactId), x.participationScore + "%", x.contributionScore + "%", x.totalScore + "%", x.participationPoints + " / 50", x.contributionPoints + " / 50", x.unclassified.length]; }) });
+    if (reportPeriod.mode === "year") sections.push({ title: "Engagement dei soci · " + reportPeriod.year, headers: ["Socio", "Partecipazioni esplicite", "Contributi espliciti", "Attività collegate", "Collegamenti generici"], rows: members.map((m) => { const x = memberEngagementSummary(m.id, Number(reportPeriod.year)); return [Store.labelFor("contacts", m.contactId), x.participation.length, x.contributions.length, x.records.length, x.unclassified.length]; }) });
     sections.push(
       { title: "Interazioni e attività", headers: ["Data", "Tipo", "Attività", "Soggetti coinvolti", "Descrizione"], rows: activities.map((a) => [Store.fmtDate(a.date), a.type || "", a.title || "", names(a.people) + (a.orgs && a.orgs.length ? " · " + names(a.orgs) : "") + (a.members && a.members.length ? " · Soci: " + names(a.members, "members") : "") + (a.proposedByMemberId ? " · Proposto da: " + Store.labelFor("members", a.proposedByMemberId) : ""), a.description || ""]) },
       { title: "Contributi e opportunità condivise dai soci", headers: ["Data", "Socio proponente", "Tipo di contributo", "Attività / opportunità", "Altri soggetti coinvolti"], rows: memberContributions.map((a) => [Store.fmtDate(a.date), Store.labelFor("members", a.proposedByMemberId), a.contributionType || "", a.title || "", names(a.people) + (a.orgs && a.orgs.length ? " · " + names(a.orgs) : "")]) },
@@ -1473,9 +1492,8 @@
           rows.push(["ENGAGEMENT ANNUALE DEI SOCI", "50% partecipazione + 50% contributo; i collegamenti generici non classificati sono esclusi"]);
           rows.push(["Socio", "Partecipazione · Contributo · Engagement · Punti · Da classificare"]);
           members.forEach((m) => {
-            const score = Store.engagementRecords(m.id, Number(reportPeriod.year));
-            rows.push([Store.labelFor("contacts", m.contactId), score.participationScore + "% · " + score.contributionScore + "% · " + score.totalScore + "% · " +
-              score.participationPoints + "/50 + " + score.contributionPoints + "/50 punti · " + score.unclassified.length + " da classificare"]);
+            const score = memberEngagementSummary(m.id, Number(reportPeriod.year));
+            rows.push([Store.labelFor("contacts", m.contactId), score.participation.length + " partecipazioni · " + score.contributions.length + " contributi · " + score.records.length + " attività collegate · " + score.unclassified.length + " collegamenti generici"]);
           });
         }
         rows.push(["", ""]);
