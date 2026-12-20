@@ -1,6 +1,6 @@
 {
   "name": "crm-far-desktop",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "private": true,
   "description": "Applicazione desktop Windows del CRM Fondazione Ampioraggio",
   "main": "desktop/main.cjs",
