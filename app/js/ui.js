@@ -408,6 +408,69 @@
     return out;
   }
 
+
+  // Importazione guidata dell'anagrafica da CSV compatibile con Excel.
+  let pendingContactImport = null;
+  const CONTACT_IMPORT_HEADERS = ["tipo","nome","email","telefono","indirizzo","sito_web","ruolo","categorie","descrizione","note","attendibilita"];
+  function contactImportTemplate() {
+    const rows = [
+      CONTACT_IMPORT_HEADERS,
+      ["Persona","Mario Rossi","mario.rossi@example.it","+39 333 1234567","Via Roma 1, Napoli","https://esempio.it","Responsabile innovazione","Pubblica amministrazione, Innovazione","Breve descrizione","Nota interna","Da verificare"],
+      ["Organizzazione","Comune di Esempio","","081 123456","Piazza Municipio 1, Napoli","https://comune.esempio.it","Ente pubblico","PA, Territorio","Descrizione organizzazione","","Verificato"]
+    ];
+    const csv = "\uFEFF" + rows.map(row => row.map(v => '"' + String(v).replace(/"/g,'""') + '"').join(";")).join("\r\n");
+    downloadText("modello_importazione_contatti.csv", csv, "text/csv;charset=utf-8");
+  }
+  function parseContactCSV(text) {
+    const sample = String(text).replace(/^\uFEFF/,"").split(/\r?\n/).find(x => x.trim()) || "";
+    const delimiter = (sample.match(/;/g)||[]).length >= (sample.match(/,/g)||[]).length ? ";" : ",";
+    const out=[]; let row=[], cell="", quoted=false;
+    const src=String(text).replace(/^\uFEFF/,"");
+    for(let i=0;i<src.length;i++){
+      const ch=src[i];
+      if(ch === '"'){ if(quoted && src[i+1] === '"'){cell+='"';i++;} else quoted=!quoted; }
+      else if(ch===delimiter && !quoted){row.push(cell.trim());cell="";}
+      else if((ch==="\n" || ch==="\r") && !quoted){ if(ch==="\r" && src[i+1]==="\n")i++;row.push(cell.trim());if(row.some(x=>x!==""))out.push(row);row=[];cell=""; }
+      else cell+=ch;
+    }
+    row.push(cell.trim()); if(row.some(x=>x!==""))out.push(row);
+    if(out.length<2) throw new Error("Il file deve contenere intestazioni e almeno una riga di dati.");
+    const norm=s=>String(s||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[\s-]+/g,"_");
+    const aliases={tipo:"kind",type:"kind",kind:"kind",nome:"name",nominativo:"name",denominazione:"name",nome_e_cognome:"name",name:"name",email:"email",e_mail:"email",telefono:"phone",tel:"phone",phone:"phone",indirizzo:"address",address:"address",sito_web:"website",website:"website",ruolo:"role",qualifica:"role",role:"role",categorie:"tagsText",tag:"tagsText",tags:"tagsText",descrizione:"description",description:"description",note:"notes",attendibilita:"certainty",certainty:"certainty"};
+    const header=out[0].map(h=>aliases[norm(h)]||null);
+    if(!header.includes("name") || !header.includes("kind")) throw new Error("Mancano le colonne obbligatorie 'tipo' e 'nome'. Scarica il modello e mantieni queste intestazioni.");
+    return out.slice(1).map((cells,i)=>{const r={_row:i+2};header.forEach((key,j)=>{if(key)r[key]=cells[j]||"";});return r;});
+  }
+  function normalizeContactKind(v){
+    const x=String(v||"").trim().toLowerCase();
+    if(["persona","person","p"].includes(x))return "Persona";
+    if(["organizzazione","organizzazione","ente","azienda","organization","organisation","org"].includes(x))return "Organizzazione";
+    return "";
+  }
+  function prepareContactImport(rows){
+    const existing=Store.list("contacts");
+    const seen=new Set();
+    return rows.map(r=>{
+      const kind=normalizeContactKind(r.kind), name=String(r.name||"").trim(), email=String(r.email||"").trim().toLowerCase();
+      const errors=[];
+      if(!kind)errors.push("Tipo non valido (Persona oppure Organizzazione)");
+      if(!name)errors.push("Nome/denominazione obbligatorio");
+      if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))errors.push("Email non valida");
+      const keyEmail=email ? kind+"|"+email : "";
+      const keyName=kind+"|"+name.toLocaleLowerCase("it");
+      const duplicate=existing.some(x=>(email && String(x.email||"").trim().toLowerCase()===email) || (x.kind===kind && String(x.name||"").trim().toLocaleLowerCase("it")===name.toLocaleLowerCase("it"))) || seen.has(keyEmail||keyName) || seen.has(keyName);
+      if(duplicate)errors.push("Possibile duplicato: già presente o ripetuto nel file");
+      if(kind && name && !duplicate)seen.add(keyEmail||keyName),seen.add(keyName);
+      return {row:r._row,kind,name,email,phone:r.phone||"",address:r.address||"",website:r.website||"",role:r.role||"",tagsText:r.tagsText||"",description:r.description||"",notes:r.notes||"",certainty:r.certainty||"Da verificare",errors};
+    });
+  }
+  function showContactImportPreview(items){
+    pendingContactImport=items;
+    const valid=items.filter(x=>!x.errors.length), invalid=items.length-valid.length;
+    const body=items.slice(0,12).map(x=>'<tr><td>'+x.row+'</td><td>'+esc(x.kind||"—")+'</td><td>'+esc(x.name||"—")+'</td><td>'+esc(x.email||"—")+'</td><td>'+(x.errors.length?'<span class="badge bad">'+esc(x.errors.join("; "))+'</span>':'<span class="badge ok">Pronto</span>')+'</td></tr>').join("");
+    document.getElementById("modal-root").innerHTML='<div class="modal-backdrop" data-action="close-modal"><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h2>Controllo importazione contatti</h2><button class="x" data-action="close-modal">×</button></div><div class="modal-body"><p>Righe lette: <strong>'+items.length+'</strong> · Importabili: <strong>'+valid.length+'</strong> · Da correggere o ignorare: <strong>'+invalid+'</strong>.</p><p class="small muted">I possibili duplicati non verranno importati. Anteprima delle prime 12 righe.</p><div class="table-wrap"><table class="table"><thead><tr><th>Riga</th><th>Tipo</th><th>Nome</th><th>Email</th><th>Esito</th></tr></thead><tbody>'+body+'</tbody></table></div>'+(items.length>12?'<p class="small muted">Altre '+(items.length-12)+' righe non mostrate nell’anteprima.</p>':'')+'<p class="small">L’importazione crea solo contatti: non crea soci, quote, pagamenti o ricevute.</p></div><div class="modal-foot"><button class="btn" data-action="close-modal">Annulla</button><button class="btn btn-primary" data-action="confirm-contact-import" '+(!valid.length?'disabled':'')+'>Importa '+valid.length+' contatti</button></div></div></div>';
+  }
+
   function renderList(type) {
     const s = S[type];
     if (!s) { setView(pageHead("Sezione non trovata")); return; }
@@ -416,6 +479,7 @@
     const rows = Store.list(type);
     const canNew = type === "users" ? Store.canAdmin() : Store.canEdit();
     const actions = (canNew ? '<button class="btn btn-primary" data-action="new" data-type="' + esc(type) + '">+ Nuovo/a</button>' : "") +
+      (type === "contacts" && canNew ? '<button class="btn" data-action="contact-import-template">Scarica modello Excel</button><button class="btn" data-action="contact-import-open">Importa contatti</button><input id="contact-import-file" type="file" accept=".csv,text/csv" hidden>' : "") +
       '<button class="btn" data-action="export-type" data-type="' + esc(type) + '">Esporta Excel (CSV)</button>';
 
     let table;
@@ -1456,6 +1520,21 @@
         break;
       }
       case "confirm-yes": { const cb = pendingConfirm; closeModal(); if (cb) cb(); break; }
+      case "contact-import-template": contactImportTemplate(); break;
+      case "contact-import-open": { const input=document.getElementById("contact-import-file"); if(input)input.click(); break; }
+      case "confirm-contact-import": {
+        const rows=(pendingContactImport||[]).filter(x=>!x.errors.length);
+        if(!rows.length){toast("Non ci sono contatti validi da importare.","err");break;}
+        el.disabled=true; let imported=0, failed=[];
+        for(const row of rows){
+          try { await Store.create("contacts",{kind:row.kind,name:row.name,email:row.email||null,phone:row.phone||null,address:row.address||null,website:row.website||null,role:row.role||null,tagsText:row.tagsText||null,description:row.description||null,notes:row.notes||null,certainty:row.certainty||"Da verificare"}); imported++; }
+          catch(err){failed.push("Riga "+row.row+": "+err.message);}
+        }
+        pendingContactImport=null; closeModal(); render();
+        toast("Importati "+imported+" contatti"+(failed.length?"; "+failed.length+" non importati.":"."),failed.length?"err":"ok");
+        if(failed.length) alert("Alcune righe non sono state importate:\n"+failed.slice(0,10).join("\n"));
+        break;
+      }
       case "export-type": {
         const type = el.dataset.type, s = S[type];
         const fields = Store.visibleFields(type);
@@ -1577,6 +1656,18 @@
       return;
     }
     if (t.matches && t.tagName === "SELECT" && document.querySelector('#entity-form select[data-ref-source="' + t.name + '"]')) refreshDynamicSelects();
+    if (t.id === "contact-import-file" && t.files && t.files[0]) {
+      const file=t.files[0];
+      if(file.size>5000000){toast("Il file supera il limite di 5 MB.","err");t.value="";return;}
+      const reader=new FileReader();
+      reader.onload=function(){
+        try { const parsed=parseContactCSV(String(reader.result||"")); showContactImportPreview(prepareContactImport(parsed)); }
+        catch(err){toast("Impossibile leggere il CSV: "+err.message,"err");}
+        t.value="";
+      };
+      reader.readAsText(file,"UTF-8");
+      return;
+    }
     if (t.id === "import-file" && t.files && t.files[0]) {
       const reader = new FileReader();
       reader.onload = function () {
