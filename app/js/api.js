@@ -1134,8 +1134,8 @@ let lastSaveError = null;
     canSee: (type) => { if (type === 'users' || type === 'audit' || type === 'settings') return canAdmin(); return !!currentUser ? ENTITIES.includes(type) : false; },
     canViewField: (field) => !(field?.sensitive && !canFinance()) && !(field?.key === 'passwordHash'),
     visibleFields: (type) => {
-      const s = window.SCHEMA?.[type];
-      return s ? s.fields.filter(f => Store.canViewField(f)) : [];
+      const fields = Store.getFields ? Store.getFields(type) : (window.SCHEMA?.[type]?.fields || []);
+      return fields.filter(f => Store.canViewField(f));
     },
     
     // CRUD SINCRONO (lettura) / ASINCRONO (scrittura)
