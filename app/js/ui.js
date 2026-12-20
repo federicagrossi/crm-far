@@ -616,6 +616,41 @@
     document.getElementById("modal-root").innerHTML='<div class="modal-backdrop" data-action="close-modal"><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h2>Controllo importazione soci e quote</h2><button class="x" data-action="close-modal">×</button></div><div class="modal-body"><p>Righe lette: <strong>'+items.length+'</strong> · Soci importabili: <strong>'+valid.length+'</strong> · Da correggere o ignorare: <strong>'+invalid+'</strong>.</p><p class="small muted">Anteprima delle prime 15 righe. Le schede già presenti e i duplicati non vengono sovrascritti.</p><div class="table-wrap"><table class="table"><thead><tr><th>Riga</th><th>Tipo</th><th>Socio</th><th>Dovuto</th><th>Stato pagamento</th><th>Esito</th></tr></thead><tbody>'+body+'</tbody></table></div>'+(items.length>15?'<p class="small muted">Altre '+(items.length-15)+' righe controllate ma non mostrate.</p>':'')+'<p class="small">L’importazione crea, per ogni riga valida, il contatto se manca, la scheda socio e una registrazione quota. Le date o gli importi mancanti restano vuoti; lo stato “Da verificare” non viene trattato come mancato pagamento. I record esistenti non vengono modificati.</p><p class="small">Conferma unica: il database salva tutto il lotto oppure non salva nulla in caso di errore.</p></div><div class="modal-foot"><button class="btn" data-action="close-modal">Annulla</button><button class="btn btn-primary" data-action="confirm-member-import" '+(!valid.length?'disabled':'')+'>Importa '+valid.length+' soci e quote</button></div></div></div>';
   }
 
+  function listControlsHTML(type, fields, rows) {
+    const dateFields = fields.filter(f => f.type === "date");
+    const sortOptions = ['<option value="name:asc">Nome / titolo · A–Z</option>','<option value="name:desc">Nome / titolo · Z–A</option>'];
+    dateFields.forEach(f => {
+      sortOptions.push('<option value="' + esc(f.key) + ':asc">Data · ' + esc(f.label) + ' · crescente</option>');
+      sortOptions.push('<option value="' + esc(f.key) + ':desc">Data · ' + esc(f.label) + ' · decrescente</option>');
+    });
+    const filterFields = fields.filter(f => f.type === "select" || f.type === "ref");
+    const filters = filterFields.map(f => {
+      let values = [];
+      if (f.type === "select") {
+        const opts = window.OPTIONS && window.OPTIONS[f.options];
+        values = Array.isArray(opts) ? opts.map(o => ({value:o.v,label:o.l})) : [];
+      } else {
+        const unique = new Map();
+        rows.forEach(r => { const raw=r[f.key]; if(raw!==null&&raw!==undefined&&raw!=="") unique.set(String(raw),Store.labelFor(f.ref,raw)); });
+        values = Array.from(unique, ([value,label]) => ({value,label})).sort((a,b)=>a.label.localeCompare(b.label,"it"));
+      }
+      if (!values.length) return "";
+      return '<label class="small list-filter-label">' + esc(f.label) + '<select class="input list-filter" data-filter-key="' + esc(f.key) + '"><option value="">Tutti</option>' +
+        values.map(o => '<option value="' + esc(o.value) + '">' + esc(o.label) + '</option>').join("") + '</select></label>';
+    }).join("");
+    return '<div class="list-controls"><label class="small list-sort-label">Ordina per<select class="input" id="list-sort">' + sortOptions.join("") + '</select></label>' + filters + '<button type="button" class="btn btn-small" data-action="list-reset">Azzera filtri</button></div>';
+  }
+  function applyListControls() {
+    const wrap=document.querySelector(".entity-list-table"); if(!wrap) return;
+    const body=wrap.querySelector("tbody"); if(!body) return;
+    const sort=document.getElementById("list-sort");
+    const filters=Array.from(document.querySelectorAll(".list-filter")).filter(f=>f.value!=="");
+    const rows=Array.from(body.querySelectorAll("tr"));
+    rows.forEach(tr=>{let data={};try{data=JSON.parse(tr.dataset.filters||"{}");}catch(_){} tr.hidden=filters.some(f=>String(data[f.dataset.filterKey]??"")!==f.value);});
+    if(sort){const [key,direction]=sort.value.split(":");rows.sort((a,b)=>{const av=key==="name"?(a.dataset.sortName||""):(a.dataset["sort"+key.charAt(0).toUpperCase()+key.slice(1)]||"");const bv=key==="name"?(b.dataset.sortName||""):(b.dataset["sort"+key.charAt(0).toUpperCase()+key.slice(1)]||"");const cmp=key==="name"?av.localeCompare(bv,"it",{sensitivity:"base"}):av.localeCompare(bv);return direction==="desc"?-cmp:cmp;});rows.forEach(tr=>body.appendChild(tr));}
+    const count=document.getElementById("filter-count");if(count)count.textContent=rows.filter(tr=>!tr.hidden).length+" di "+rows.length+" elementi";
+  }
+
   function renderList(type) {
     const s = S[type];
     if (!s) { setView(pageHead("Sezione non trovata")); return; }
@@ -641,7 +676,11 @@
             return f.type === "ref" ? Store.labelFor(f.ref, v) : Array.isArray(v) ? v.map((x) => Store.labelFor(f.ref, x)).join(" ") : String(v || "");
           }).join(" ").toLowerCase();
           rec.__type = type;
-          return '<tr class="filter-row" data-search="' + esc(search) + '">' +
+          const filterData = {};
+          fields.forEach(f => { const value=rec[f.key]; filterData[f.key]=f.type==="ref"?(value?Store.labelFor(f.ref,value):""):String(value===null||value===undefined?"":value); });
+          const nameValue=rec.name||rec.title||"";
+          const dateData=fields.filter(f=>f.type==="date").map(f=>' data-sort-'+esc(f.key)+'="'+esc(rec[f.key]||"")+'"').join("");
+          return '<tr class="filter-row" data-search="' + esc(search) + '" data-filters="' + esc(JSON.stringify(filterData)) + '" data-sort-name="' + esc(String(nameValue).toLocaleLowerCase("it")) + '"' + dateData + '>' +
             cols.map((f, i) => "<td>" + cellHTML(f, rec, i === 0) + "</td>").join("") +
             (canNew || Store.canEdit() ? '<td class="row-actions">' +
               '<button class="btn btn-small" data-action="edit" data-type="' + esc(type) + '" data-id="' + esc(rec.id) + '">Modifica</button>' +
@@ -649,8 +688,11 @@
             "</tr>";
         }).join("") + "</tbody></table></div>";
     }
+    const controls = rows.length ? listControlsHTML(type, fields, rows) : "";
     setView(pageHead(s.plural, s.intro, actions) +
-      '<div class="panel"><div class="panel-head"><h2>' + esc(s.plural) + '</h2><div class="head-actions"><span class="small muted" id="filter-count"></span></div></div>' + table + "</div>");
+      '<div class="panel"><div class="panel-head"><h2>' + esc(s.plural) + '</h2><div class="head-actions"><span class="small muted" id="filter-count">' + rows.length + ' elementi</span></div></div>' +
+      controls + (table.startsWith('<div class="table-wrap">') ? table.replace('<div class="table-wrap">','<div class="table-wrap entity-list-table">') : table) + "</div>");
+    applyListControls();
   }
 
   /* ---------------- Dettaglio ---------------- */
@@ -1662,6 +1704,11 @@
       }
       case "search": go("#/search"); break;
       case "logout": Store.logout(); location.hash = "#/"; render(); break;
+      case "list-reset": {
+        const sort=document.getElementById("list-sort"); if(sort) sort.value="name:asc";
+        document.querySelectorAll(".list-filter").forEach(f=>{f.value="";});
+        applyListControls(); break;
+      }
       case "new": openForm(el.dataset.type); break;
       case "quick-create-ref": startQuickCreate(el.dataset.ref, el.dataset.field, el.dataset.mode, el.dataset.filter, el.dataset.source); break;
       case "multi-remove": {
@@ -1818,6 +1865,7 @@
   }
   function onChange(e) {
     const t = e.target;
+    if (t && (t.id === "list-sort" || (t.matches && t.matches(".list-filter")))) { applyListControls(); return; }
     if (t && t.matches && t.matches('input[type="checkbox"][data-multi]')) {
       refreshMultiSelect(t.dataset.multi);
       return;
