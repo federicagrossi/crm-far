@@ -204,6 +204,48 @@ let lastSaveError = null;
     return result;
   }
 
+  // Normalizza i valori dei moduli prima di inviarli a PostgreSQL.
+  // I campi vuoti UUID/data diventano NULL; gli enum NOT NULL vuoti
+  // vengono omessi per consentire al database di applicare il proprio DEFAULT.
+  const UUID_FIELDS = new Set([
+    'personId','orgId','contactId','memberId','eventId','opportunityId',
+    'projectId','callId','proposedByMemberId','linkedId','fromId','toId'
+  ]);
+  const DATE_FIELDS = new Set([
+    'startDate','endDate','joinDate','dueDate','paidDate','date','proposalDate',
+    'nextStepDate','dateStart','dateEnd','periodStart','periodEnd','uploadDate'
+  ]);
+  const DEFAULTED_ENUM_FIELDS = {
+    contacts: ['kind','certainty'],
+    affiliations: ['certainty'],
+    members: ['memberType','status','certainty'],
+    payments: ['type','certainty'],
+    activities: ['type'],
+    opportunities: ['status','priority','certainty'],
+    calls: ['status'],
+    projects: ['kind','status'],
+    events: ['type'],
+    documents: ['type','access']
+  };
+
+  function normalizeRecord(entity, record) {
+    const source = Object.assign({}, record || {});
+    const result = toSnakeCase(source);
+    for (const key of UUID_FIELDS) {
+      if (result[key] === '') result[key] = null;
+    }
+    for (const key of DATE_FIELDS) {
+      if (result[key] === '') result[key] = null;
+    }
+    for (const field of (DEFAULTED_ENUM_FIELDS[entity] || [])) {
+      const column = CAMEL_TO_SNAKE[field] || field;
+      if (result[column] === '' || result[column] === null) delete result[column];
+    }
+    // Il contenuto binario non va mai salvato nella tabella: i file risiedono in Storage.
+    delete result.file_data;
+    return result;
+  }
+
   // ============================================================
   // INIZIALIZZAZIONE SUPABASE + PRELOAD DATI
   // ============================================================
@@ -599,7 +641,7 @@ let lastSaveError = null;
     await init();
     
     // Converte camelCase (JS) -> snake_case (DB)
-    const snakeRecord = toSnakeCase(record);
+    const snakeRecord = normalizeRecord(entity, record);
     
     const payload = {
       ...snakeRecord,
@@ -632,7 +674,7 @@ let lastSaveError = null;
     if (!current) throw new Error(`${entity} ${id} non trovato`);
     
     // Converte camelCase -> snake_case
-    const snakeChanges = toSnakeCase(changes);
+    const snakeChanges = normalizeRecord(entity, changes);
     
     const payload = {
       ...snakeChanges,
