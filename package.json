@@ -1,0 +1,45 @@
+{
+  "name": "crm-far-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Applicazione desktop Windows del CRM Fondazione Ampioraggio",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "^40.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "it.fondazioneampioraggio.crm",
+    "productName": "CRM Fondazione Ampioraggio",
+    "asar": true,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "app/**/*",
+      "desktop/main.cjs",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "CRM-Fondazione-Ampioraggio-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "CRM Fondazione Ampioraggio"
+    }
+  }
+}
