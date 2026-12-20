@@ -1,28 +1,22 @@
-/*
-============================================================
-CRM FONDAZIONE AMPIORAGGIO - MIGRAZIONE COMPLETA SUPABASE
-Progetto: xlxmbaxgwbcytehsuiut
-Data: 19 dicembre 2026
-Fase: 2B - Applicazione migrazione via Dashboard
-
-ISTRUZIONI:
-1. Apri Supabase Dashboard → SQL Editor
-2. Incolla questo script COMPLETO
-3. Clicca "RUN" (potrebbe richiedere 30-60 secondi)
-4. Verifica: SELECT count(*) FROM pg_tables WHERE schemaname='public'; → deve dare 16
-============================================================
-*/
-
 -- ============================================================
--- ESTENSIONI
+-- MIGRAZIONE INIZIALE CRM FONDAZIONE AMPIORAGGIO
+-- Progetto: xlxmbaxgwbcytehsuiut
+-- Data: 2026-12-20
+-- Fase: 2A - Preparazione struttura database
 -- ============================================================
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-CREATE EXTENSION IF NOT EXISTS pg_trgm;
-CREATE EXTENSION IF NOT EXISTS citext;
+-- 13 tabelle dati + profili utenti + audit_log + settings
+-- RLS per 3 ruoli: direttore, segreteria, collaboratore
+-- Ottimizzato per 2 utenti principali (Direttore + Segreteria)
+-- ============================================================
+
+-- Estensioni necessarie (già disponibili su Supabase Free Tier)
+CREATE EXTENSION IF NOT EXISTS pgcrypto;      -- gen_random_uuid(), crypt()
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";   -- uuid_generate_v4()
+CREATE EXTENSION IF NOT EXISTS pg_trgm;       -- indici trigram per ricerca full-text
+CREATE EXTENSION IF NOT EXISTS citext;        -- case-insensitive text (email)
 
 -- ============================================================
--- ENUM TIPI
+-- ENUM TIPI (mappati da schema.js OPTIONS)
 -- ============================================================
 CREATE TYPE contact_kind AS ENUM ('Persona', 'Organizzazione');
 CREATE TYPE certainty_level AS ENUM ('Documentato', 'Ricostruito', 'Da verificare');
@@ -44,7 +38,9 @@ CREATE TYPE user_role AS ENUM ('direttore', 'segreteria', 'collaboratore');
 CREATE TYPE member_contribution_type AS ENUM ('Segnalazione di opportunità', 'Presentazione di un contatto', 'Proposta progettuale', 'Messa in relazione tra soggetti', 'Coinvolgimento di altri soci', 'Altro');
 
 -- ============================================================
--- TABELLA PROFILI UTENTI
+-- TABELLA PROFILI UTENTI (estende auth.users)
+-- Ruolo e privilegi letti esclusivamente da public.profiles,
+-- mai da auth.jwt() o raw_user_meta_data.
 -- ============================================================
 CREATE TABLE public.profiles (
     id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -66,6 +62,7 @@ CREATE INDEX idx_profiles_role ON public.profiles(role);
 CREATE INDEX idx_profiles_email ON public.profiles(email);
 CREATE INDEX idx_profiles_active ON public.profiles(active);
 
+-- Trigger updated_at
 CREATE OR REPLACE FUNCTION public.set_updated_at()
 RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -79,7 +76,7 @@ BEFORE UPDATE ON public.profiles
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ============================================================
--- 1. CONTACTS
+-- 1. CONTACTS (Anagrafica - Persone e Organizzazioni)
 -- ============================================================
 CREATE TABLE public.contacts (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -109,7 +106,9 @@ BEFORE UPDATE ON public.contacts
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ============================================================
--- 2. AFFILIATIONS
+-- 2. AFFILIATIONS (Ruoli nel tempo - Persona ↔ Organizzazione)
+-- I vincoli kind='Persona'/'Organizzazione' sono implementati da trigger
+-- (validate_affiliation_kinds) perché PostgreSQL non ammette sottoquery nei CHECK.
 -- ============================================================
 CREATE TABLE public.affiliations (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -125,10 +124,6 @@ CREATE TABLE public.affiliations (
     updated_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT affiliations_no_self_ref CHECK (person_id <> org_id)
 );
-
--- NOTA: i vincoli CHECK che verificano kind='Persona'/'Organizzazione'
--- sono implementati da trigger (v. validate_affiliation_kinds) perché
--- PostgreSQL non ammette sottoquery nei CHECK constraint.
 
 CREATE INDEX idx_affiliations_person ON public.affiliations(person_id);
 CREATE INDEX idx_affiliations_org ON public.affiliations(org_id);
@@ -164,7 +159,7 @@ BEFORE INSERT OR UPDATE ON public.affiliations
 FOR EACH ROW EXECUTE FUNCTION public.validate_affiliation_kinds();
 
 -- ============================================================
--- 3. MEMBERS
+-- 3. MEMBERS (Soci)
 -- ============================================================
 CREATE TABLE public.members (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -191,7 +186,7 @@ BEFORE UPDATE ON public.members
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ============================================================
--- 4. PAYMENTS
+-- 4. PAYMENTS (Quote e pagamenti - DATI SENSIBILI)
 -- ============================================================
 CREATE TABLE public.payments (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -221,123 +216,8 @@ BEFORE UPDATE ON public.payments
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ============================================================
--- 6. OPPORTUNITIES (Sviluppi)
--- ============================================================
-CREATE TABLE public.opportunities (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    title text NOT NULL,
-    description text,
-    proposal_date date,
-    proponent text,
-    origin text,
-    event_id uuid REFERENCES public.events(id) ON DELETE SET NULL,
-    people uuid[] NOT NULL DEFAULT '{}',
-    orgs uuid[] NOT NULL DEFAULT '{}',
-    referent text,
-    status opportunity_status NOT NULL DEFAULT 'Nuova',
-    priority priority_level NOT NULL DEFAULT 'Media',
-    due_date date,
-    next_step text,
-    next_step_date date,
-    outcome text,
-    project_id uuid REFERENCES public.projects(id) ON DELETE SET NULL,
-    call_id uuid REFERENCES public.calls(id) ON DELETE SET NULL,
-    certainty certainty_level NOT NULL DEFAULT 'Da verificare',
-    created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE INDEX idx_opportunities_status ON public.opportunities(status);
-CREATE INDEX idx_opportunities_priority ON public.opportunities(priority);
-CREATE INDEX idx_opportunities_due_date ON public.opportunities(due_date);
-CREATE INDEX idx_opportunities_event ON public.opportunities(event_id);
-CREATE INDEX idx_opportunities_people ON public.opportunities USING gin (people);
-CREATE INDEX idx_opportunities_orgs ON public.opportunities USING gin (orgs);
-CREATE INDEX idx_opportunities_project ON public.opportunities(project_id);
-CREATE INDEX idx_opportunities_call ON public.opportunities(call_id);
-
-CREATE TRIGGER opportunities_updated_at
-BEFORE UPDATE ON public.opportunities
-FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
--- ============================================================
--- 7. CALLS
--- ============================================================
-CREATE TABLE public.calls (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    title text NOT NULL,
-    promoter text,
-    description text,
-    beneficiaries text,
-    requirements text,
-    due_date date,
-    amount numeric(12,2),
-    link text,
-    status call_status NOT NULL DEFAULT 'Da valutare',
-    referent text,
-    partners uuid[] NOT NULL DEFAULT '{}',
-    notes text,
-    created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE INDEX idx_calls_status ON public.calls(status);
-CREATE INDEX idx_calls_due_date ON public.calls(due_date);
-CREATE INDEX idx_calls_partners ON public.calls USING gin (partners);
-
-CREATE TRIGGER calls_updated_at
-BEFORE UPDATE ON public.calls
-FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
--- ============================================================
--- 8. PROJECTS
--- ============================================================
-CREATE TABLE public.projects (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    kind project_kind NOT NULL DEFAULT 'Progetto',
-    title text NOT NULL,
-    description text,
-    proposal_date date,
-    proponent text,
-    objectives text,
-    subjects uuid[] NOT NULL DEFAULT '{}',
-    participating_members uuid[] NOT NULL DEFAULT '{}',
-    contributing_members uuid[] NOT NULL DEFAULT '{}',
-    activities_text text,
-    responsibilities text,
-    progress int NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
-    status project_status NOT NULL DEFAULT 'In idea',
-    start_date date,
-    end_date date,
-    results_summary text,
-    opportunity_id uuid REFERENCES public.opportunities(id) ON DELETE SET NULL,
-    call_id uuid REFERENCES public.calls(id) ON DELETE SET NULL,
-    event_id uuid REFERENCES public.events(id) ON DELETE SET NULL,
-    referent text,
-    notes text,
-    created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE INDEX idx_projects_status ON public.projects(status);
-CREATE INDEX idx_projects_progress ON public.projects(progress);
-CREATE INDEX idx_projects_dates ON public.projects(start_date, end_date);
-CREATE INDEX idx_projects_subjects ON public.projects USING gin (subjects);
-CREATE INDEX idx_projects_participating ON public.projects USING gin (participating_members);
-CREATE INDEX idx_projects_contributing ON public.projects USING gin (contributing_members);
-CREATE INDEX idx_projects_opportunity ON public.projects(opportunity_id);
-CREATE INDEX idx_projects_call ON public.projects(call_id);
-CREATE INDEX idx_projects_event ON public.projects(event_id);
-
-CREATE TRIGGER projects_updated_at
-BEFORE UPDATE ON public.projects
-FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
--- ============================================================
--- 9. EVENTS
+-- 5. EVENTS (Eventi e Jazz'Inn)
+-- Creata PRIMA di opportunities e projects per evitare riferimenti forward.
 -- ============================================================
 CREATE TABLE public.events (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -382,7 +262,161 @@ BEFORE UPDATE ON public.events
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ============================================================
--- 10. RESULTS
+-- 6. CALLS (Bandi e gare)
+-- ============================================================
+CREATE TABLE public.calls (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    title text NOT NULL,
+    promoter text,
+    description text,
+    beneficiaries text,
+    requirements text,
+    due_date date,
+    amount numeric(12,2),
+    link text,
+    status call_status NOT NULL DEFAULT 'Da valutare',
+    referent text,
+    partners uuid[] NOT NULL DEFAULT '{}',
+    notes text,
+    created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_calls_status ON public.calls(status);
+CREATE INDEX idx_calls_due_date ON public.calls(due_date);
+CREATE INDEX idx_calls_partners ON public.calls USING gin (partners);
+
+CREATE TRIGGER calls_updated_at
+BEFORE UPDATE ON public.calls
+FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+-- ============================================================
+-- 7. OPPORTUNITIES (Sviluppi)
+-- project_id è colonna senza FK inline: il vincolo viene aggiunto dopo
+-- la creazione di projects (riferimento circolare opportunities <-> projects).
+-- ============================================================
+CREATE TABLE public.opportunities (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    title text NOT NULL,
+    description text,
+    proposal_date date,
+    proponent text,
+    origin text,
+    event_id uuid REFERENCES public.events(id) ON DELETE SET NULL,
+    people uuid[] NOT NULL DEFAULT '{}',
+    orgs uuid[] NOT NULL DEFAULT '{}',
+    referent text,
+    status opportunity_status NOT NULL DEFAULT 'Nuova',
+    priority priority_level NOT NULL DEFAULT 'Media',
+    due_date date,
+    next_step text,
+    next_step_date date,
+    outcome text,
+    project_id uuid,
+    call_id uuid REFERENCES public.calls(id) ON DELETE SET NULL,
+    certainty certainty_level NOT NULL DEFAULT 'Da verificare',
+    created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_opportunities_status ON public.opportunities(status);
+CREATE INDEX idx_opportunities_priority ON public.opportunities(priority);
+CREATE INDEX idx_opportunities_due_date ON public.opportunities(due_date);
+CREATE INDEX idx_opportunities_event ON public.opportunities(event_id);
+CREATE INDEX idx_opportunities_people ON public.opportunities USING gin (people);
+CREATE INDEX idx_opportunities_orgs ON public.opportunities USING gin (orgs);
+CREATE INDEX idx_opportunities_project ON public.opportunities(project_id);
+CREATE INDEX idx_opportunities_call ON public.opportunities(call_id);
+
+CREATE TRIGGER opportunities_updated_at
+BEFORE UPDATE ON public.opportunities
+FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+-- ============================================================
+-- 8. PROJECTS (Progetti e collaborazioni)
+-- ============================================================
+CREATE TABLE public.projects (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    kind project_kind NOT NULL DEFAULT 'Progetto',
+    title text NOT NULL,
+    description text,
+    proposal_date date,
+    proponent text,
+    objectives text,
+    subjects uuid[] NOT NULL DEFAULT '{}',
+    participating_members uuid[] NOT NULL DEFAULT '{}',
+    contributing_members uuid[] NOT NULL DEFAULT '{}',
+    activities_text text,
+    responsibilities text,
+    progress int NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
+    status project_status NOT NULL DEFAULT 'In idea',
+    start_date date,
+    end_date date,
+    results_summary text,
+    opportunity_id uuid REFERENCES public.opportunities(id) ON DELETE SET NULL,
+    call_id uuid REFERENCES public.calls(id) ON DELETE SET NULL,
+    event_id uuid REFERENCES public.events(id) ON DELETE SET NULL,
+    referent text,
+    notes text,
+    created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_projects_status ON public.projects(status);
+CREATE INDEX idx_projects_progress ON public.projects(progress);
+CREATE INDEX idx_projects_dates ON public.projects(start_date, end_date);
+CREATE INDEX idx_projects_subjects ON public.projects USING gin (subjects);
+CREATE INDEX idx_projects_participating ON public.projects USING gin (participating_members);
+CREATE INDEX idx_projects_contributing ON public.projects USING gin (contributing_members);
+CREATE INDEX idx_projects_opportunity ON public.projects(opportunity_id);
+CREATE INDEX idx_projects_call ON public.projects(call_id);
+CREATE INDEX idx_projects_event ON public.projects(event_id);
+
+CREATE TRIGGER projects_updated_at
+BEFORE UPDATE ON public.projects
+FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+-- Chiude il riferimento circolare opportunities <-> projects
+ALTER TABLE public.opportunities
+    ADD CONSTRAINT fk_opportunities_projects
+    FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE SET NULL;
+
+-- ============================================================
+-- 9. ACTIVITIES (Attività e interazioni)
+-- ============================================================
+CREATE TABLE public.activities (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    type activity_type NOT NULL DEFAULT 'Incontro',
+    title text,
+    description text,
+    activity_date date NOT NULL DEFAULT CURRENT_DATE,
+    contact_id uuid REFERENCES public.contacts(id) ON DELETE SET NULL,
+    organization_id uuid REFERENCES public.contacts(id) ON DELETE SET NULL,
+    event_id uuid REFERENCES public.events(id) ON DELETE SET NULL,
+    opportunity_id uuid REFERENCES public.opportunities(id) ON DELETE SET NULL,
+    project_id uuid REFERENCES public.projects(id) ON DELETE SET NULL,
+    outcome text,
+    created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_activities_type ON public.activities(type);
+CREATE INDEX idx_activities_date ON public.activities(activity_date);
+CREATE INDEX idx_activities_contact ON public.activities(contact_id);
+CREATE INDEX idx_activities_event ON public.activities(event_id);
+CREATE INDEX idx_activities_opportunity ON public.activities(opportunity_id);
+CREATE INDEX idx_activities_project ON public.activities(project_id);
+
+CREATE TRIGGER activities_updated_at
+BEFORE UPDATE ON public.activities
+FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+-- ============================================================
+-- 10. RESULTS (Risultati e impatto)
 -- ============================================================
 CREATE TABLE public.results (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -397,8 +431,8 @@ CREATE TABLE public.results (
     new_relationships_text text,
     opportunities_text text,
     projects_text text,
-    economic_impact numeric(12,2),
-    evidence uuid[] NOT NULL DEFAULT '{}',
+    economic_impact numeric(12,2),          -- CAMPO SENSIBILE
+    evidence uuid[] NOT NULL DEFAULT '{}',  -- documents
     notes text,
     created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -414,7 +448,7 @@ CREATE TRIGGER results_updated_at
 BEFORE UPDATE ON public.results
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
--- Vista pubblica per Collaboratori (senza economic_impact)
+-- VISTA PUBBLICA per Collaboratori (senza economic_impact)
 CREATE VIEW public.results_public AS
 SELECT
     id, title, description, attribution, category,
@@ -425,20 +459,20 @@ SELECT
 FROM public.results;
 
 -- ============================================================
--- 11. DOCUMENTS
+-- 11. DOCUMENTS (Archivio documentale - con Storage)
 -- ============================================================
 CREATE TABLE public.documents (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     name text NOT NULL,
     type doc_type NOT NULL DEFAULT 'Altro',
-    linked_type text,
-    linked_id uuid,
+    linked_type text,           -- es. 'contacts', 'members', 'projects', 'events', ...
+    linked_id uuid,             -- id della scheda collegata
     access access_level NOT NULL DEFAULT 'Tutti',
     upload_date date NOT NULL DEFAULT CURRENT_DATE,
     file_name text,
     file_size bigint,
     file_type text,
-    storage_path text,
+    storage_path text,          -- path in Supabase Storage bucket 'crm-documents'
     storage_bucket text DEFAULT 'crm-documents',
     notes text,
     created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
@@ -464,7 +498,7 @@ BEFORE UPDATE ON public.documents
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ============================================================
--- 12. LINKS
+-- 12. LINKS (Collegamenti tra schede - doppio riferimento polimorfico)
 -- ============================================================
 CREATE TABLE public.links (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -497,7 +531,7 @@ BEFORE UPDATE ON public.links
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ============================================================
--- 13. USERS VIEW (compatibilità)
+-- 13. USERS (Alias per compatibilità - mappato su profiles)
 -- ============================================================
 CREATE VIEW public.users AS
 SELECT
@@ -507,15 +541,15 @@ SELECT
 FROM public.profiles;
 
 -- ============================================================
--- AUDIT LOG
+-- AUDIT LOG (Registro attività immutabile, append-only)
 -- ============================================================
 CREATE TABLE public.audit_log (
     id bigserial PRIMARY KEY,
     timestamp timestamptz NOT NULL DEFAULT now(),
     user_id uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
     user_email citext,
-    action text NOT NULL,
-    entity_type text NOT NULL,
+    action text NOT NULL,         -- 'CREATE' | 'UPDATE' | 'DELETE' | 'LOGIN' | 'LOGOUT' | 'EXPORT' | 'IMPORT'
+    entity_type text NOT NULL,    -- 'contacts' | 'members' | 'payments' | ...
     entity_id uuid,
     old_data jsonb,
     new_data jsonb,
@@ -528,6 +562,7 @@ CREATE INDEX idx_audit_user ON public.audit_log(user_id);
 CREATE INDEX idx_audit_entity ON public.audit_log(entity_type, entity_id);
 CREATE INDEX idx_audit_action ON public.audit_log(action);
 
+-- RLS: solo Direttore può leggere audit_log
 ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY audit_log_direttore_read ON public.audit_log
@@ -538,8 +573,10 @@ FOR SELECT USING (
     )
 );
 
+-- Nessuna policy INSERT/UPDATE/DELETE: solo trigger/server può scrivere
+
 -- ============================================================
--- SETTINGS
+-- SETTINGS (Configurazioni globali chiave-valore - solo Direttore)
 -- ============================================================
 CREATE TABLE public.settings (
     key text PRIMARY KEY,
@@ -554,7 +591,7 @@ BEFORE UPDATE ON public.settings
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ============================================================
--- RLS - ABILITAZIONE SU TUTTE LE TABELLE
+-- ROW LEVEL SECURITY (RLS) - ABILITAZIONE SU TUTTE LE TABELLE
 -- ============================================================
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.contacts ENABLE ROW LEVEL SECURITY;
@@ -573,16 +610,20 @@ ALTER TABLE public.settings ENABLE ROW LEVEL SECURITY;
 
 -- ============================================================
 -- HELPER FUNCTIONS PER RLS
+-- Il ruolo e i privilegi sono letti ESCLUSIVAMENTE da public.profiles.
+-- Non si fa mai riferimento a auth.jwt() o raw_user_meta_data.
 -- ============================================================
+-- Restituisce il ruolo dell'utente corrente da public.profiles
 CREATE OR REPLACE FUNCTION public.current_user_role()
 RETURNS user_role LANGUAGE sql STABLE AS $$
     SELECT COALESCE(
-        (auth.jwt()->>'app_metadata')::jsonb->>'role',
-        (SELECT role FROM public.profiles WHERE id = auth.uid()),
+        (SELECT role FROM public.profiles WHERE id = auth.uid() AND active),
         'collaboratore'::user_role
     );
 $$;
 
+-- Verifica se l'utente corrente ha almeno il ruolo richiesto
+-- Gerarchia: direttore > segreteria > collaboratore
 CREATE OR REPLACE FUNCTION public.has_role(required_role user_role)
 RETURNS boolean LANGUAGE sql STABLE AS $$
     SELECT CASE
@@ -593,6 +634,7 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
     END;
 $$;
 
+-- Scorciatoie per leggibilità policy
 CREATE OR REPLACE FUNCTION public.is_direttore()
 RETURNS boolean LANGUAGE sql STABLE AS $$
     SELECT public.has_role('direttore');
@@ -619,16 +661,18 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
 $$;
 
 -- ============================================================
--- POLICY: PROFILES
+-- POLICY: PROFILES (utenti) - Solo Direttore gestisce utenti
 -- ============================================================
+-- Ognuno vede il proprio profilo; Direttore vede tutti
 CREATE POLICY profiles_self_read ON public.profiles
 FOR SELECT USING (id = auth.uid() OR public.is_direttore());
 
+-- Solo Direttore può creare/aggiornare/disattivare profili (inviti, ruoli)
 CREATE POLICY profiles_admin_write ON public.profiles
 FOR ALL USING (public.is_direttore()) WITH CHECK (public.is_direttore());
 
 -- ============================================================
--- POLICY: CONTACTS
+-- POLICY: CONTACTS (Anagrafica) - Tutti leggono, Dir+Seg scrivono
 -- ============================================================
 CREATE POLICY contacts_auth_read ON public.contacts
 FOR SELECT USING (auth.role() = 'authenticated');
@@ -641,7 +685,7 @@ CREATE POLICY contacts_delete ON public.contacts
 FOR DELETE USING (public.is_direttore());
 
 -- ============================================================
--- POLICY: AFFILIATIONS
+-- POLICY: AFFILIATIONS - Stesso di contacts
 -- ============================================================
 CREATE POLICY affiliations_auth_read ON public.affiliations
 FOR SELECT USING (auth.role() = 'authenticated');
@@ -654,7 +698,7 @@ CREATE POLICY affiliations_delete ON public.affiliations
 FOR DELETE USING (public.is_direttore());
 
 -- ============================================================
--- POLICY: MEMBERS
+-- POLICY: MEMBERS (Soci) - Tutti leggono, Dir+Seg scrivono
 -- ============================================================
 CREATE POLICY members_auth_read ON public.members
 FOR SELECT USING (auth.role() = 'authenticated');
@@ -667,7 +711,7 @@ CREATE POLICY members_delete ON public.members
 FOR DELETE USING (public.is_direttore());
 
 -- ============================================================
--- POLICY: PAYMENTS (SOLO Direttore e Segreteria)
+-- POLICY: PAYMENTS (Quote/Pagamenti) - SOLO Direttore e Segreteria
 -- ============================================================
 CREATE POLICY payments_finance_read ON public.payments
 FOR SELECT USING (public.can_finance() OR public.is_direttore());
@@ -680,7 +724,7 @@ CREATE POLICY payments_delete ON public.payments
 FOR DELETE USING (public.is_direttore());
 
 -- ============================================================
--- POLICY: ACTIVITIES
+-- POLICY: ACTIVITIES - Tutti leggono, Dir+Seg scrivono
 -- ============================================================
 CREATE POLICY activities_auth_read ON public.activities
 FOR SELECT USING (auth.role() = 'authenticated');
@@ -693,7 +737,7 @@ CREATE POLICY activities_delete ON public.activities
 FOR DELETE USING (public.is_direttore());
 
 -- ============================================================
--- POLICY: OPPORTUNITIES
+-- POLICY: OPPORTUNITIES - Tutti leggono, Dir+Seg scrivono
 -- ============================================================
 CREATE POLICY opportunities_auth_read ON public.opportunities
 FOR SELECT USING (auth.role() = 'authenticated');
@@ -706,7 +750,7 @@ CREATE POLICY opportunities_delete ON public.opportunities
 FOR DELETE USING (public.is_direttore());
 
 -- ============================================================
--- POLICY: CALLS
+-- POLICY: CALLS - Tutti leggono, Dir+Seg scrivono
 -- ============================================================
 CREATE POLICY calls_auth_read ON public.calls
 FOR SELECT USING (auth.role() = 'authenticated');
@@ -719,7 +763,7 @@ CREATE POLICY calls_delete ON public.calls
 FOR DELETE USING (public.is_direttore());
 
 -- ============================================================
--- POLICY: PROJECTS
+-- POLICY: PROJECTS - Tutti leggono, Dir+Seg scrivono
 -- ============================================================
 CREATE POLICY projects_auth_read ON public.projects
 FOR SELECT USING (auth.role() = 'authenticated');
@@ -732,7 +776,7 @@ CREATE POLICY projects_delete ON public.projects
 FOR DELETE USING (public.is_direttore());
 
 -- ============================================================
--- POLICY: EVENTS
+-- POLICY: EVENTS - Tutti leggono, Dir+Seg scrivono
 -- ============================================================
 CREATE POLICY events_auth_read ON public.events
 FOR SELECT USING (auth.role() = 'authenticated');
@@ -745,12 +789,11 @@ CREATE POLICY events_delete ON public.events
 FOR DELETE USING (public.is_direttore());
 
 -- ============================================================
--- POLICY: RESULTS (Direttore+Segreteria vedono tutto, vista pubblica per Collaboratori)
+-- POLICY: RESULTS - Tutti leggono (vista pubblica senza economic_impact),
+-- Dir+Seg scrivono sulla tabella completa
 -- ============================================================
-CREATE POLICY results_finance_read ON public.results
-FOR SELECT USING (public.can_finance() OR public.is_direttore());
-
-GRANT SELECT ON public.results_public TO authenticated;
+CREATE POLICY results_auth_read ON public.results
+FOR SELECT USING (auth.role() = 'authenticated');
 
 CREATE POLICY results_write ON public.results
 FOR INSERT WITH CHECK (public.can_edit_data());
@@ -760,7 +803,7 @@ CREATE POLICY results_delete ON public.results
 FOR DELETE USING (public.is_direttore());
 
 -- ============================================================
--- POLICY: DOCUMENTS (rispetta campo access)
+-- POLICY: DOCUMENTS - Rispetta campo 'access' (Tutti / Segreteria / Direzione)
 -- ============================================================
 CREATE POLICY documents_select ON public.documents
 FOR SELECT USING (
@@ -799,7 +842,7 @@ CREATE POLICY documents_delete ON public.documents
 FOR DELETE USING (public.is_direttore());
 
 -- ============================================================
--- POLICY: LINKS
+-- POLICY: LINKS - Tutti leggono, Dir+Seg scrivono
 -- ============================================================
 CREATE POLICY links_auth_read ON public.links
 FOR SELECT USING (auth.role() = 'authenticated');
@@ -812,7 +855,7 @@ CREATE POLICY links_delete ON public.links
 FOR DELETE USING (public.is_direttore());
 
 -- ============================================================
--- POLICY: SETTINGS (Solo Direttore)
+-- POLICY: SETTINGS - Solo Direttore
 -- ============================================================
 CREATE POLICY settings_admin_read ON public.settings
 FOR SELECT USING (public.is_direttore());
@@ -821,7 +864,7 @@ CREATE POLICY settings_admin_write ON public.settings
 FOR ALL USING (public.is_direttore()) WITH CHECK (public.is_direttore());
 
 -- ============================================================
--- TRIGGER AUDIT LOG AUTOMATICO
+-- TRIGGER AUDIT LOG AUTOMATICO (su tabelle dati principali)
 -- ============================================================
 CREATE OR REPLACE FUNCTION public.audit_trigger()
 RETURNS trigger LANGUAGE plpgsql AS $$
@@ -829,7 +872,11 @@ DECLARE
     v_user_id uuid := auth.uid();
     v_user_email citext;
 BEGIN
-    IF v_user_id IS NULL THEN RETURN NEW; END IF;
+    -- Se non c'è utente autenticato (es. trigger da sistema), esci
+    IF v_user_id IS NULL THEN
+        RETURN NEW;
+    END IF;
+    
     SELECT email INTO v_user_email FROM public.profiles WHERE id = v_user_id;
     
     IF TG_OP = 'INSERT' THEN
@@ -837,6 +884,7 @@ BEGIN
         VALUES (v_user_id, v_user_email, 'CREATE', TG_TABLE_NAME, NEW.id, to_jsonb(NEW));
         RETURN NEW;
     ELSIF TG_OP = 'UPDATE' THEN
+        -- Evita audit per soli updated_at (es. trigger automatico)
         IF OLD IS DISTINCT FROM NEW THEN
             INSERT INTO public.audit_log (user_id, user_email, action, entity_type, entity_id, old_data, new_data)
             VALUES (v_user_id, v_user_email, 'UPDATE', TG_TABLE_NAME, NEW.id, to_jsonb(OLD), to_jsonb(NEW));
@@ -851,8 +899,10 @@ BEGIN
 END;
 $$;
 
+-- Applica trigger audit su tutte le tabelle dati (non su profiles, settings, audit_log)
 DO $$
-DECLARE t text;
+DECLARE
+    t text;
 BEGIN
     FOR t IN SELECT unnest(ARRAY[
         'contacts','affiliations','members','payments','activities',
@@ -868,10 +918,12 @@ END;
 $$;
 
 -- ============================================================
--- OPTIMISTIC LOCKING: colonna version
+-- OPTIMISTIC LOCKING: colonna version per prevenire sovrascritture
 -- ============================================================
+-- Aggiunge versione a tutte le tabelle dati per conflitti UPDATE concorrenti
 DO $$
-DECLARE t text;
+DECLARE
+    t text;
 BEGIN
     FOR t IN SELECT unnest(ARRAY[
         'contacts','affiliations','members','payments','activities',
@@ -897,6 +949,9 @@ ON CONFLICT (key) DO NOTHING;
 -- ============================================================
 -- TRIGGER AUTO-CREAZIONE PROFILO (auth.users → public.profiles)
 -- ============================================================
+-- Da eseguire DOPO la migrazione schema (richiede SECURITY DEFINER per bypassare RLS iniziale)
+-- NOTA: il ruolo e i privilegi non vengono mai desunti da raw_user_meta_data (dati utente).
+-- Vengono assegnati esclusivamente dall'amministratore nella tabella public.profiles.
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
 BEGIN
@@ -905,12 +960,12 @@ BEGIN
         NEW.id,
         NEW.email,
         COALESCE(NEW.raw_user_meta_data->>'full_name', ''),
-        COALESCE(NEW.raw_user_meta_data->>'role', 'collaboratore')::user_role,
-        COALESCE((NEW.raw_user_meta_data->>'can_finance')::boolean, false),
-        COALESCE((NEW.raw_user_meta_data->>'can_edit')::boolean, true),
-        COALESCE((NEW.raw_user_meta_data->>'can_admin')::boolean, false),
-        COALESCE((NEW.raw_user_meta_data->>'can_see')::text[], '{}'),
-        COALESCE((NEW.raw_user_meta_data->>'visible_fields')::jsonb, '{}'),
+        'collaboratore'::user_role,          -- default sicuro, aggiornato solo dall'amministratore
+        false,                               -- can_finance: assegnato solo dall'amministratore
+        true,                                -- can_edit: default per tutti gli utenti attivi
+        false,                               -- can_admin: assegnato solo dall'amministratore
+        '{}',                                -- can_see: assegnato solo dall'amministratore
+        '{}',                                -- visible_fields: assegnato solo dall'amministratore
         true
     );
     RETURN NEW;
@@ -923,8 +978,11 @@ AFTER INSERT ON auth.users
 FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
 -- ============================================================
--- CUSTOM ACCESS TOKEN HOOK (JWT con ruolo per RLS)
+-- CUSTOM ACCESS TOKEN HOOK (JWT con ruolo e permessi per RLS)
 -- ============================================================
+-- Aggiunge app_metadata.role, can_finance, can_edit, can_admin al JWT
+-- Configurare in Dashboard → Authentication → Hooks → Custom Access Token Hook
+-- Legge esclusivamente da public.profiles (dati amministrativi, non modificabili dall'utente)
 CREATE OR REPLACE FUNCTION public.custom_access_token_hook(event jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
@@ -934,11 +992,13 @@ DECLARE
     can_ed boolean;
     can_adm boolean;
 BEGIN
+    -- Estrae ruolo e permessi dal profilo amministrativo (non da raw_user_meta_data)
     SELECT role, can_finance, can_edit, can_admin
     INTO user_role, can_fin, can_ed, can_adm
     FROM public.profiles
     WHERE id = (event->>'user_id')::uuid AND active;
 
+    -- Aggiunge claim custom al JWT
     claims := jsonb_set(claims, '{app_metadata,role}', to_jsonb(user_role));
     claims := jsonb_set(claims, '{app_metadata,can_finance}', to_jsonb(can_fin));
     claims := jsonb_set(claims, '{app_metadata,can_edit}', to_jsonb(can_ed));
@@ -949,7 +1009,7 @@ END;
 $$;
 
 -- ============================================================
--- COMMENTI
+-- COMMENTI PER DOCUMENTAZIONE
 -- ============================================================
 COMMENT ON SCHEMA public IS 'Schema CRM Fondazione Ampioraggio - migrazione da localStorage a PostgreSQL+RLS';
 COMMENT ON TABLE public.profiles IS 'Profili utenti estesi (ruolo, permessi) - collegati a auth.users';
@@ -962,14 +1022,6 @@ COMMENT ON COLUMN public.documents.storage_path IS 'Path in Supabase Storage buc
 COMMENT ON TABLE public.links IS 'Collegamenti bidirezionali tra qualsiasi coppia di entità';
 COMMENT ON VIEW public.results_public IS 'Vista risultati senza economic_impact per Collaboratori';
 COMMENT ON VIEW public.users IS 'Alias compatibilità per codice legacy - mappa su profiles';
-COMMENT ON FUNCTION public.handle_new_user IS 'Trigger: crea profilo automaticamente al primo login (invito Supabase)';
-COMMENT ON FUNCTION public.custom_access_token_hook IS 'Hook JWT: aggiunge ruolo e permessi ad app_metadata per RLS';
-
--- ============================================================
--- VERIFICA FINALE
--- ============================================================
--- Eseguire dopo la migrazione per confermare:
--- SELECT count(*) FROM pg_tables WHERE schemaname = 'public';
--- Deve restituire 16 (13 dati + profiles + audit_log + settings)
--- SELECT * FROM pg_policies WHERE schemaname = 'public' ORDER BY tablename, policyname;
--- Deve mostrare policy RLS su tutte le tabelle
+COMMENT ON FUNCTION public.handle_new_user IS 'Trigger: crea profilo automaticamente al primo login (invito Supabase). Ruolo default collaboratore, privilegi assegnati solo dall\'amministratore.';
+COMMENT ON FUNCTION public.custom_access_token_hook IS 'Hook JWT: aggiunge ruolo e permessi da public.profiles ad app_metadata per RLS';
+COMMENT ON FUNCTION public.validate_affiliation_kinds IS 'Trigger: verifica che person_id sia una Persona e org_id un\'Organizzazione (sostituisce CHECK con sottoquery non ammesse)';

@@ -1,7 +1,7 @@
 -- ============================================================
 -- MIGRAZIONE INIZIALE CRM FONDAZIONE AMPIORAGGIO
 -- Progetto: xlxmbaxgwbcytehsuiut
--- Data: 2026-12-19
+-- Data: 2026-12-20
 -- Fase: 2A - Preparazione struttura database
 -- ============================================================
 -- 13 tabelle dati + profili utenti + audit_log + settings
@@ -39,6 +39,8 @@ CREATE TYPE member_contribution_type AS ENUM ('Segnalazione di opportunità', 'P
 
 -- ============================================================
 -- TABELLA PROFILI UTENTI (estende auth.users)
+-- Ruolo e privilegi letti esclusivamente da public.profiles,
+-- mai da auth.jwt() o raw_user_meta_data.
 -- ============================================================
 CREATE TABLE public.profiles (
     id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -105,6 +107,8 @@ FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ============================================================
 -- 2. AFFILIATIONS (Ruoli nel tempo - Persona ↔ Organizzazione)
+-- I vincoli kind='Persona'/'Organizzazione' sono implementati da trigger
+-- (validate_affiliation_kinds) perché PostgreSQL non ammette sottoquery nei CHECK.
 -- ============================================================
 CREATE TABLE public.affiliations (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -120,10 +124,6 @@ CREATE TABLE public.affiliations (
     updated_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT affiliations_no_self_ref CHECK (person_id <> org_id)
 );
-
--- NOTA: i vincoli CHECK che verificano kind='Persona'/'Organizzazione'
--- sono implementati da trigger (v. validate_affiliation_kinds) perché
--- PostgreSQL non ammette sottoquery nei CHECK constraint.
 
 CREATE INDEX idx_affiliations_person ON public.affiliations(person_id);
 CREATE INDEX idx_affiliations_org ON public.affiliations(org_id);
@@ -217,47 +217,52 @@ FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ============================================================
 -- 5. EVENTS (Eventi e Jazz'Inn)
+-- Creata PRIMA di opportunities e projects per evitare riferimenti forward.
 -- ============================================================
-CREATE TABLE public.opportunities (
+CREATE TABLE public.events (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     title text NOT NULL,
+    type event_type NOT NULL DEFAULT 'Altro',
+    edition text,
+    date_start date NOT NULL,
+    date_end date,
+    place text,
     description text,
-    proposal_date date,
-    proponent text,
-    origin text,
-    event_id uuid REFERENCES public.events(id) ON DELETE SET NULL,
-    people uuid[] NOT NULL DEFAULT '{}',
+    participants uuid[] NOT NULL DEFAULT '{}',
     orgs uuid[] NOT NULL DEFAULT '{}',
-    referent text,
-    status opportunity_status NOT NULL DEFAULT 'Nuova',
-    priority priority_level NOT NULL DEFAULT 'Media',
-    due_date date,
-    next_step text,
-    next_step_date date,
-    outcome text,
-    project_id uuid,  -- FK su projects aggiunta dopo (riferimento circolare)
-    call_id uuid REFERENCES public.calls(id) ON DELETE SET NULL,
-    certainty certainty_level NOT NULL DEFAULT 'Da verificare',
+    members uuid[] NOT NULL DEFAULT '{}',
+    participating_members uuid[] NOT NULL DEFAULT '{}',
+    contributing_members uuid[] NOT NULL DEFAULT '{}',
+    partners uuid[] NOT NULL DEFAULT '{}',
+    case_givers uuid[] NOT NULL DEFAULT '{}',
+    facilitators uuid[] NOT NULL DEFAULT '{}',
+    tables_text text,
+    relationships_text text,
+    proposals_text text,
+    outcomes_text text,
+    notes text,
     created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE INDEX idx_opportunities_status ON public.opportunities(status);
-CREATE INDEX idx_opportunities_priority ON public.opportunities(priority);
-CREATE INDEX idx_opportunities_due_date ON public.opportunities(due_date);
-CREATE INDEX idx_opportunities_event ON public.opportunities(event_id);
-CREATE INDEX idx_opportunities_people ON public.opportunities USING gin (people);
-CREATE INDEX idx_opportunities_orgs ON public.opportunities USING gin (orgs);
-CREATE INDEX idx_opportunities_project ON public.opportunities(project_id);
-CREATE INDEX idx_opportunities_call ON public.opportunities(call_id);
+CREATE INDEX idx_events_dates ON public.events(date_start, date_end);
+CREATE INDEX idx_events_type ON public.events(type);
+CREATE INDEX idx_events_participants ON public.events USING gin (participants);
+CREATE INDEX idx_events_orgs ON public.events USING gin (orgs);
+CREATE INDEX idx_events_members ON public.events USING gin (members);
+CREATE INDEX idx_events_participating ON public.events USING gin (participating_members);
+CREATE INDEX idx_events_contributing ON public.events USING gin (contributing_members);
+CREATE INDEX idx_events_partners ON public.events USING gin (partners);
+CREATE INDEX idx_events_case_givers ON public.events USING gin (case_givers);
+CREATE INDEX idx_events_facilitators ON public.events USING gin (facilitators);
 
-CREATE TRIGGER opportunities_updated_at
-BEFORE UPDATE ON public.opportunities
+CREATE TRIGGER events_updated_at
+BEFORE UPDATE ON public.events
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ============================================================
--- 10. RESULTS (Risultati e impatto)
+-- 6. CALLS (Bandi e gare)
 -- ============================================================
 CREATE TABLE public.calls (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -284,6 +289,49 @@ CREATE INDEX idx_calls_partners ON public.calls USING gin (partners);
 
 CREATE TRIGGER calls_updated_at
 BEFORE UPDATE ON public.calls
+FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+-- ============================================================
+-- 7. OPPORTUNITIES (Sviluppi)
+-- project_id è colonna senza FK inline: il vincolo viene aggiunto dopo
+-- la creazione di projects (riferimento circolare opportunities <-> projects).
+-- ============================================================
+CREATE TABLE public.opportunities (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    title text NOT NULL,
+    description text,
+    proposal_date date,
+    proponent text,
+    origin text,
+    event_id uuid REFERENCES public.events(id) ON DELETE SET NULL,
+    people uuid[] NOT NULL DEFAULT '{}',
+    orgs uuid[] NOT NULL DEFAULT '{}',
+    referent text,
+    status opportunity_status NOT NULL DEFAULT 'Nuova',
+    priority priority_level NOT NULL DEFAULT 'Media',
+    due_date date,
+    next_step text,
+    next_step_date date,
+    outcome text,
+    project_id uuid,
+    call_id uuid REFERENCES public.calls(id) ON DELETE SET NULL,
+    certainty certainty_level NOT NULL DEFAULT 'Da verificare',
+    created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_opportunities_status ON public.opportunities(status);
+CREATE INDEX idx_opportunities_priority ON public.opportunities(priority);
+CREATE INDEX idx_opportunities_due_date ON public.opportunities(due_date);
+CREATE INDEX idx_opportunities_event ON public.opportunities(event_id);
+CREATE INDEX idx_opportunities_people ON public.opportunities USING gin (people);
+CREATE INDEX idx_opportunities_orgs ON public.opportunities USING gin (orgs);
+CREATE INDEX idx_opportunities_project ON public.opportunities(project_id);
+CREATE INDEX idx_opportunities_call ON public.opportunities(call_id);
+
+CREATE TRIGGER opportunities_updated_at
+BEFORE UPDATE ON public.opportunities
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ============================================================
@@ -335,6 +383,37 @@ FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 ALTER TABLE public.opportunities
     ADD CONSTRAINT fk_opportunities_projects
     FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE SET NULL;
+
+-- ============================================================
+-- 9. ACTIVITIES (Attività e interazioni)
+-- ============================================================
+CREATE TABLE public.activities (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    type activity_type NOT NULL DEFAULT 'Incontro',
+    title text,
+    description text,
+    activity_date date NOT NULL DEFAULT CURRENT_DATE,
+    contact_id uuid REFERENCES public.contacts(id) ON DELETE SET NULL,
+    organization_id uuid REFERENCES public.contacts(id) ON DELETE SET NULL,
+    event_id uuid REFERENCES public.events(id) ON DELETE SET NULL,
+    opportunity_id uuid REFERENCES public.opportunities(id) ON DELETE SET NULL,
+    project_id uuid REFERENCES public.projects(id) ON DELETE SET NULL,
+    outcome text,
+    created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_activities_type ON public.activities(type);
+CREATE INDEX idx_activities_date ON public.activities(activity_date);
+CREATE INDEX idx_activities_contact ON public.activities(contact_id);
+CREATE INDEX idx_activities_event ON public.activities(event_id);
+CREATE INDEX idx_activities_opportunity ON public.activities(opportunity_id);
+CREATE INDEX idx_activities_project ON public.activities(project_id);
+
+CREATE TRIGGER activities_updated_at
+BEFORE UPDATE ON public.activities
+FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ============================================================
 -- 10. RESULTS (Risultati e impatto)
@@ -531,13 +610,14 @@ ALTER TABLE public.settings ENABLE ROW LEVEL SECURITY;
 
 -- ============================================================
 -- HELPER FUNCTIONS PER RLS
+-- Il ruolo e i privilegi sono letti ESCLUSIVAMENTE da public.profiles.
+-- Non si fa mai riferimento a auth.jwt() o raw_user_meta_data.
 -- ============================================================
--- Restituisce il ruolo dell'utente corrente dal JWT
+-- Restituisce il ruolo dell'utente corrente da public.profiles
 CREATE OR REPLACE FUNCTION public.current_user_role()
 RETURNS user_role LANGUAGE sql STABLE AS $$
     SELECT COALESCE(
-        (auth.jwt()->>'app_metadata')::jsonb->>'role',
-        (SELECT role FROM public.profiles WHERE id = auth.uid()),
+        (SELECT role FROM public.profiles WHERE id = auth.uid() AND active),
         'collaboratore'::user_role
     );
 $$;
@@ -709,14 +789,11 @@ CREATE POLICY events_delete ON public.events
 FOR DELETE USING (public.is_direttore());
 
 -- ============================================================
--- POLICY: RESULTS - Tutti leggono (vista pubblica), Dir+Seg scrivono
+-- POLICY: RESULTS - Tutti leggono (vista pubblica senza economic_impact),
+-- Dir+Seg scrivono sulla tabella completa
 -- ============================================================
--- Tabella base: Direttore e Segreteria vedono tutto (incluso economic_impact)
-CREATE POLICY results_finance_read ON public.results
-FOR SELECT USING (public.can_finance() OR public.is_direttore());
-
--- Vista pubblica: tutti gli autenticati (include Collaboratori futuri)
-GRANT SELECT ON public.results_public TO authenticated;
+CREATE POLICY results_auth_read ON public.results
+FOR SELECT USING (auth.role() = 'authenticated');
 
 CREATE POLICY results_write ON public.results
 FOR INSERT WITH CHECK (public.can_edit_data());

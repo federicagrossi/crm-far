@@ -1,8 +1,9 @@
 # Backup e Ripristino - CRM Fondazione Ampioraggio
 
-**Versione**: 1.0  
-**Data**: 19 dicembre 2026  
-**Obiettivo**: Procedure semplici, verificabili, senza servizi a pagamento
+**Versione**: 2.0  
+**Data**: 20 dicembre 2026  
+**Obiettivo**: Procedure semplici, verificabili, senza servizi a pagamento  
+**Nota**: Supabase Free NON include PITR (Point-in-Time Recovery). Strategia basata su export JSON e Google Drive.
 
 ---
 
@@ -11,9 +12,9 @@
 | Livello | Cosa | Frequenza | Dove | Ritenzione |
 |---------|------|-----------|------|------------|
 | **L1 - Codice** | Repository Git completo | Ad ogni commit | GitHub (remoto) + bundle locale | Illimitata |
-| **L2 - Database** | PITR Supabase (Point-in-Time Recovery) | Continuo (automatico) | Supabase managed | **7 giorni** (Free Tier) |
-| **L3 - Export JSON** | Dati completi CRM (compatibile localStorage) | Giornaliero (manuale/automatico) | Google Drive / USB | 90 giorni |
-| **L4 - Schema** | Struttura DB + migrazioni | Ad ogni migrazione | GitHub (supabase/migrations/) | Illimitata |
+| **L2 - Export JSON** | Dati completi CRM (compatibile localStorage) | Giornaliero (manuale/automatico) | Google Drive / USB | 90 giorni |
+| **L3 - Schema** | Struttura DB + migrazioni | Ad ogni migrazione | GitHub (supabase/migrations/) | Illimitata |
+| **L4 - Allegati** | File originali bucket crm-documents | Continui (mirror) | Google Drive (già in uso) | Illimitata |
 
 ---
 
@@ -29,29 +30,15 @@
 git bundle create crm-far-backup-$(date +%Y%m%d).bundle --all
 
 # Verifica bundle
-git bundle verify crm-far-backup-20261219.bundle
+git bundle verify crm-far-backup-20261220.bundle
 
 # Ripristino da bundle (in nuova cartella)
-git clone crm-far-backup-20261219.bundle crm-far-restored
+git clone crm-far-backup-20261220.bundle crm-far-restored
 ```
 
 ---
 
-## 2. Backup Database (Supabase)
-
-### PITR - Point-in-Time Recovery (Automatico, Free Tier)
-- **Cosa**: Backup continuo WAL (Write-Ahead Log)
-- **Ritenzione**: **7 giorni** (limite Free Tier)
-- **Ripristino**: Qualsiasi punto negli ultimi 7 giorni, nuova branch DB
-- **Costo**: Incluso nel piano Free
-- **Come attivare**: Già attivo di default su Supabase
-
-```bash
-# Via CLI per creare branch di ripristino (point-in-time)
-supabase branches create restore-20261219 --region eu-west-1 --point-in-time "2026-12-19 10:00:00+00"
-
-# Poi connetti a quella branch per verificare/estrarre dati
-```
+## 2. Backup Database (Export JSON)
 
 ### Export JSON Giornaliero (Manuale/Script)
 
@@ -59,7 +46,7 @@ supabase branches create restore-20261219 --region eu-west-1 --point-in-time "20
 ```javascript
 // Nel browser con CRM aperto (dopo login)
 const backup = await Store.exportAll();  // Ritorna JSON string
-// Salva su file: crm-data-backup-20261219.json
+// Salva su file: crm-data-backup-20261220.json
 ```
 
 #### Da Script Node (Automatizzabile)
@@ -100,7 +87,7 @@ exportAll().catch(console.error);
 #### Formato Export (Compatibile localStorage)
 ```json
 {
-  "exported_at": "2026-12-19T10:30:00.000Z",
+  "exported_at": "2026-12-20T10:30:00.000Z",
   "entities": {
     "contacts": [{ "id": "uuid", "kind": "Persona", "name": "...", ... }],
     "members": [...],
@@ -115,12 +102,9 @@ exportAll().catch(console.error);
 ## 3. Backup Allegati (Storage)
 
 ### Supabase Storage (Bucket `crm-documents`)
-- **Backup automatico**: Incluso in PITR database (metadati in tabella `documents`)
-- **File fisici**: Replicati su CDN Supabase (non scaricabili in bulk via Free Tier)
-- **Strategia**: 
-  - File originali mantenuti su **Google Drive** (già in uso dalla Fondazione)
-  - `documents.storage_path` = riferimento per ripristino
-  - Export JSON include metadati + `storage_path`
+- **File fisici**: mantenuti su **Google Drive** (già in uso dalla Fondazione)
+- `documents.storage_path` = riferimento per ripristino
+- Export JSON include metadati + `storage_path`
 
 ### Ripristino File
 ```bash
@@ -132,24 +116,11 @@ exportAll().catch(console.error);
 
 ## 4. Ripristino (Disaster Recovery)
 
-### Scenario A: Errore Applicazione / Corruzione Dati Recente (< 7 giorni)
+### Scenario A: Errore Applicazione / Corruzione Dati Recente
 
 ```bash
-# 1. Crea branch DB point-in-time (Supabase CLI)
-supabase branches create recovery-$(date +%Y%m%d) --point-in-time "2026-12-19 09:00:00+00"
-
-# 2. Verifica dati su branch recovery
-#    (connetti con credenziali branch, esegui query di controllo)
-
-# 3. Se OK: promuovi branch a produzione OPPURE esporta dati → re-import su main
-supabase branches promote recovery-20261219  # ATTENZIONE: sovrascrive main DB
-```
-
-### Scenario B: Corruzione Grave / Errore Migrazione (Qualsiasi momento)
-
-```bash
-# 1. Usa export JSON più recente (L3)
-#    File: crm-backup-20261218.json su Google Drive
+# 1. Usa export JSON più recente (L2)
+#    File: crm-backup-20261220.json su Google Drive
 
 # 2. Trunca database (ordinamento inverso FK)
 psql "postgresql://..." -c "
@@ -158,19 +129,22 @@ TRUNCATE links, documents, results, activities, projects, events,
 RESTART IDENTITY CASCADE;"
 
 # 3. Re-import da JSON (script migrazione inverso o manuale)
-node migrate-from-json.js crm-backup-20261218.json
+node migrate-from-json.js crm-backup-20261220.json
 ```
 
-### Scenario C: Perdita Totale Account Supabase (Estremo)
+### Scenario B: Corruzione Grave / Errore Migrazione (Qualsiasi momento)
 
 ```bash
-# 1. Ricrea progetto Supabase (stesso Piano Free)
-# 2. Applica migrazioni da GitHub: supabase db push
-# 3. Configura Auth: disabilita signup, crea inviti Direttore+Segreteria
-# 4. Crea bucket Storage crm-documents + policy
-# 5. Importa dati da export JSON (L3)
-# 6. Ricarica allegati da Google Drive
-# 7. Verifica RLS, test login
+# 1. Usa export JSON più recente (L2)
+#    File: crm-backup-YYYYMMDD.json su Google Drive
+
+# 2. Se serve, ricrea progetto Supabase (stesso Piano Free)
+# 3. Applica migrazioni da GitHub: supabase db push
+# 4. Configura Auth: disabilita signup, crea inviti Direttore+Segreteria
+# 5. Crea bucket Storage crm-documents + policy
+# 6. Importa dati da export JSON (L2)
+# 7. Ricarica allegati da Google Drive
+# 8. Verifica RLS, test login
 # Tempo stimato: ~2-3 ore
 ```
 
@@ -183,7 +157,6 @@ node migrate-from-json.js crm-backup-20261218.json
 |------|------|---------------|
 | **Git bundle** | `git bundle verify crm-far-backup-*.bundle` | Exit code 0 |
 | **Export JSON** | `node verify-backup.js crm-backup-*.json` | Conteggi match DB attuale ±5% |
-| **PITR** | `supabase branches create test-pitr --point-in-time "-1 day"` | Branch creata, query OK |
 | **Ripristino parziale** | Trunca 1 tabella (es. `activities`) → re-import da JSON | Conteggio identico, FK valide |
 
 ### Script Verifica `verify-backup.js`
@@ -226,10 +199,8 @@ FORNISCI:
 - Cosa non funziona (es. "pagamenti spariti", "errore salvataggio")
 
 TECNICO ESEGUE:
-1. Verifica PITR Supabase (ultimi 7 giorni)
-2. Se OK: ripristino point-in-time (15 min)
-3. Altrimenti: re-import da JSON backup (30 min)
-4. Verifica accessi Direttore + Segreteria
+1. Re-import da export JSON (30 min)
+2. Verifica accessi Direttore + Segreteria
 ```
 
 ---
@@ -239,9 +210,8 @@ TECNICO ESEGUE:
 | Componente | Costo | Note |
 |------------|-------|------|
 | GitHub (repo privato) | **0 €** | Illimitato |
-| Supabase PITR (7gg) | **0 €** | Incluso Free Tier |
+| Export JSON (script locale) | **0 €** | Node.js locale o GitHub Actions (minuti gratis) |
 | Google Drive (15 GB) | **0 €** | Già in uso, backup JSON ~10-50 MB |
-| Script/Automazione | **0 €** | Node.js locale o GitHub Actions (minuti gratis) |
 | **Totale** | **0 €/mese** | Nessun servizio a pagamento |
 
 ---
@@ -251,7 +221,6 @@ TECNICO ESEGUE:
 - [ ] Repository Git sincronizzato su GitHub (`main` + `develop`)
 - [ ] Bundle Git locale aggiornato mensilmente
 - [ ] Export JSON giornaliero su Google Drive (ultimi 30 gg)
-- [ ] PITR Supabase attivo (verificato: 7 giorni)
 - [ ] File originali allegati su Google Drive (mirror)
 - [ ] Script `verify-backup.js` testato e funzionante
 - [ ] Contatto tecnico di riferimento definito e informato
@@ -259,4 +228,4 @@ TECNICO ESEGUE:
 
 ---
 
-**Nota**: Questa documentazione è pronta per la Fase 2B. I backup automatici (PITR) sono già attivi su Supabase. L'export JSON giornaliero richiede esecuzione manuale o automazione via GitHub Actions (da configurare in Fase 2B).
+**Nota**: Questa documentazione è pronta per la Fase 2B. L'export JSON giornaliero richiede esecuzione manuale o automazione via GitHub Actions (da configurare in Fase 2B). Non fare riferimento a PITR: non disponibile su piano Free.
