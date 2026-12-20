@@ -354,6 +354,9 @@ let lastSaveError = null;
     }
     currentUser = data.user;
     currentProfile = profile;
+    // The initial anonymous preload must never be reused after authentication.
+    preloadPromise = null;
+    clearCache();
     await preloadAllEntities();
     return data.user;
   }
