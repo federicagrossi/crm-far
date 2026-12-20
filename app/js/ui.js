@@ -67,6 +67,22 @@
   }
 
   /* ---------------- Login ---------------- */
+  function renderPasswordRecovery() {
+    const root = document.getElementById("root");
+    root.innerHTML =
+      '<div class="login-wrap"><div class="login-card">' +
+        '<div class="login-brand"><div class="login-mark">A</div><div><h1>Nuova password</h1>' +
+        '<div class="muted small">CRM · Fondazione Ampioraggio</div></div></div>' +
+        '<p class="sub">Scegli una nuova password personale (almeno 8 caratteri).</p>' +
+        '<form id="recovery-form" class="form-grid">' +
+          '<div class="field full"><label>Nuova password</label><input name="password" type="password" autocomplete="new-password" minlength="8" required></div>' +
+          '<div class="field full"><label>Conferma password</label><input name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required></div>' +
+          '<div class="field full"><button class="btn btn-primary" type="submit">Salva nuova password</button></div>' +
+        '</form><div class="login-note">Dopo il salvataggio potrai accedere con la nuova password.</div>' +
+      '</div></div>';
+    document.getElementById("modal-root").innerHTML = "";
+  }
+
   function renderLogin() {
     const root = document.getElementById("root");
     root.innerHTML =
@@ -79,7 +95,11 @@
           '<div class="field full"><label>Password</label><input name="password" type="password" autocomplete="current-password" required></div>' +
           '<div class="field full"><button class="btn btn-primary" type="submit">Accedi</button></div>' +
         '</form>' +
-        '<div class="login-note">Gli account sono creati dalla Fondazione. Se non hai ancora ricevuto l’invito, contatta l’amministrazione.</div>' +
+        '<form id="reset-form" class="form-grid" style="margin-top:14px">' +
+          '<div class="field full"><label>Email per recuperare la password</label><input name="email" type="email" autocomplete="email" required></div>' +
+          '<div class="field full"><button class="btn btn-secondary" type="submit">Invia link per reimpostare la password</button></div>' +
+        '</form>' +
+        '<div class="login-note">Gli account sono creati dalla Fondazione. Il link di recupero viene inviato all’indirizzo associato all’account.</div>' +
       "</div></div>";
     document.getElementById("modal-root").innerHTML = "";
   }
@@ -132,6 +152,7 @@
 
   function render() {
     route = parseHash();
+    if (window.Api && Api.isPasswordRecovery()) { renderPasswordRecovery(); return; }
     const u = Store.currentUser();
     if (!u) { renderLogin(); return; }
     if ((route.view === "list" || route.view === "item") && !Store.canSee(route.type)) { location.hash = "#/"; return; }
@@ -1481,6 +1502,37 @@
       }).catch(function (err) {
         toast(err && err.message ? err.message : "Accesso non riuscito. Verifica email e password.", "err");
         if (button) { button.disabled = false; button.textContent = "Accedi"; }
+      });
+      return;
+    }
+    if (f.id === "reset-form") {
+      e.preventDefault();
+      const fd = new FormData(f);
+      const button = f.querySelector('button[type="submit"]');
+      if (button) { button.disabled = true; button.textContent = "Invio in corso…"; }
+      Api.resetPassword(String(fd.get("email") || "")).then(function () {
+        toast("Se l'indirizzo è associato a un account, riceverai un'email con il link per reimpostare la password.", "ok");
+        if (button) { button.disabled = false; button.textContent = "Invia link per reimpostare la password"; }
+      }).catch(function (err) {
+        toast(err.message || "Non è stato possibile inviare l'email.", "err");
+        if (button) { button.disabled = false; button.textContent = "Invia link per reimpostare la password"; }
+      });
+      return;
+    }
+    if (f.id === "recovery-form") {
+      e.preventDefault();
+      const fd = new FormData(f);
+      const password = String(fd.get("password") || "");
+      const confirmPassword = String(fd.get("confirmPassword") || "");
+      if (password !== confirmPassword) { toast("Le due password non coincidono.", "err"); return; }
+      const button = f.querySelector('button[type="submit"]');
+      if (button) { button.disabled = true; button.textContent = "Salvataggio…"; }
+      Api.updatePassword(password).then(function () {
+        toast("Password aggiornata. Ora puoi accedere.", "ok");
+        render();
+      }).catch(function (err) {
+        toast(err.message || "Non è stato possibile aggiornare la password.", "err");
+        if (button) { button.disabled = false; button.textContent = "Salva nuova password"; }
       });
       return;
     }
