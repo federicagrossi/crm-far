@@ -69,33 +69,20 @@
   /* ---------------- Login ---------------- */
   function renderLogin() {
     const root = document.getElementById("root");
-    const setup = Store.state.users.length === 0;
     root.innerHTML =
       '<div class="login-wrap"><div class="login-card">' +
         '<div class="login-brand"><div class="login-mark">A</div><div><h1>Fondazione Ampioraggio</h1>' +
         '<div class="muted small">CRM · memoria organizzativa e relazionale</div></div></div>' +
-        (setup
-          ? '<p class="sub">Crea il primo account. Sarà l’account della Direzione con accesso completo.</p>' +
-            '<form id="setup-form" class="form-grid">' +
-              '<div class="field full"><label>Nome e cognome *</label><input name="name" required></div>' +
-              '<div class="field full"><label>Email</label><input name="email" type="email"></div>' +
-              '<div class="field full"><label>Password *</label><input name="password" type="password" required></div>' +
-              '<div class="field full"><button class="btn btn-primary" type="submit">Crea l’account e entra</button></div>' +
-            "</form>"
-          : '<p class="sub">Accedi con il tuo account personale per continuare.</p>' +
-            '<form id="login-form" class="form-grid">' +
-              '<div class="field full"><label>Utente</label><select name="userId">' +
-                Store.state.users.filter((u) => u.active !== false).map((u) =>
-                  '<option value="' + esc(u.id) + '">' + esc(u.name) + " — " + esc(u.role) + "</option>").join("") +
-              "</select></div>" +
-              '<div class="field full"><label>Password</label><input name="password" type="password" autocomplete="current-password"></div>' +
-              '<div class="field full"><button class="btn btn-primary" type="submit">Accedi</button></div>' +
-            "</form>" +
-            '<div class="login-note">I dati sono salvati in questo browser. Se usi ancora gli account di esempio, la password iniziale è <strong>admin</strong>: cambiala dalle Impostazioni.</div>') +
+        '<p class="sub">Accedi con l’indirizzo email del tuo account e la password personale.</p>' +
+        '<form id="login-form" class="form-grid">' +
+          '<div class="field full"><label>Email</label><input name="email" type="email" autocomplete="username" required></div>' +
+          '<div class="field full"><label>Password</label><input name="password" type="password" autocomplete="current-password" required></div>' +
+          '<div class="field full"><button class="btn btn-primary" type="submit">Accedi</button></div>' +
+        '</form>' +
+        '<div class="login-note">Gli account sono creati dalla Fondazione. Se non hai ancora ricevuto l’invito, contatta l’amministrazione.</div>' +
       "</div></div>";
     document.getElementById("modal-root").innerHTML = "";
   }
-
   /* ---------------- Struttura ---------------- */
   function renderShell() {
     const u = Store.currentUser();
@@ -1486,16 +1473,16 @@
     if (f.id === "login-form") {
       e.preventDefault();
       const fd = new FormData(f);
-      Store.login(String(fd.get("userId")), String(fd.get("password") || "")).then(function () {
-        location.hash = "#/"; render();
-      }).catch(function () { toast("Utente o password non corretti.", "err"); });
+      const button = f.querySelector('button[type="submit"]');
+      if (button) { button.disabled = true; button.textContent = "Accesso in corso…"; }
+      Store.login(String(fd.get("email") || "").trim().toLowerCase(), String(fd.get("password") || "")).then(function () {
+        location.hash = "#/";
+        render();
+      }).catch(function (err) {
+        toast(err && err.message ? err.message : "Accesso non riuscito. Verifica email e password.", "err");
+        if (button) { button.disabled = false; button.textContent = "Accedi"; }
+      });
       return;
-    }
-    if (f.id === "setup-form") {
-      e.preventDefault();
-      const fd = new FormData(f);
-      Store.createFirstUser(String(fd.get("name") || "").trim(), String(fd.get("email") || ""), String(fd.get("password") || ""));
-      location.hash = "#/"; render(); toast("Account creato. Benvenuto!", "ok");
     }
   }
   function onChange(e) {
@@ -1585,7 +1572,12 @@
     document.addEventListener("scroll", rememberSidebarScroll, true);
     window.addEventListener("hashchange", render);
     if (!location.hash) location.hash = "#/";
-    render();
+    const root = document.getElementById("root");
+    if (root) root.innerHTML = '<div class="login-wrap"><div class="login-card">Connessione sicura in corso…</div></div>';
+    Store.init().then(render).catch(function (err) {
+      console.error("[CRM] Inizializzazione non riuscita:", err);
+      if (root) root.innerHTML = '<div class="login-wrap"><div class="login-card"><h1>Connessione non disponibile</h1><p>Non è stato possibile collegarsi al servizio dati. Riprova tra poco.</p></div></div>';
+    });
   }
 
   window.UI = { init: init, render: render, toast: toast, go: go };
