@@ -26,17 +26,10 @@
     if (v === null || v === undefined) return "";
     return String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
-  const APPEARANCE_KEY = "ampioraggio_crm_appearance_v1";
-  const PALETTES = ["ampioraggio", "ocean", "forest", "sunset", "lavender", "neutral"];
-  function readAppearance() { try { const p = JSON.parse(localStorage.getItem(APPEARANCE_KEY) || "{}"); return { theme: ["system","light","dark"].includes(p.theme) ? p.theme : "system", palette: PALETTES.includes(p.palette) ? p.palette : "ampioraggio" }; } catch (_) { return { theme: "system", palette: "ampioraggio" }; } }
-  function saveAppearancePreference(key, value) { const p = readAppearance(); p[key] = value; localStorage.setItem(APPEARANCE_KEY, JSON.stringify(p)); }
-  function applyAppearance() { const p = readAppearance(); const dark = p.theme === "dark" || (p.theme === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches); document.documentElement.dataset.theme = dark ? "dark" : "light"; document.documentElement.dataset.palette = p.palette; }
   const ORIGINAL_LABELS = {};
   (window.navGroups || []).forEach((group, gi) => { ORIGINAL_LABELS["nav.group." + gi] = group.label; (group.items || []).forEach(item => ORIGINAL_LABELS["nav.item." + item.type] = item.label); });
   Object.keys(S).forEach(type => { const entity = S[type]; ORIGINAL_LABELS["entity." + type + ".title"] = entity.title; ORIGINAL_LABELS["entity." + type + ".plural"] = entity.plural; (entity.fields || []).forEach(field => { if (field.label) ORIGINAL_LABELS["field." + type + "." + field.key] = field.label; }); });
   function applyCustomLabels() { const labels = Store.getSharedLabels ? Store.getSharedLabels() : {}; (window.navGroups || []).forEach((group, gi) => { group.label = labels["nav.group." + gi] || ORIGINAL_LABELS["nav.group." + gi]; (group.items || []).forEach(item => { item.label = labels["nav.item." + item.type] || ORIGINAL_LABELS["nav.item." + item.type]; }); }); Object.keys(S).forEach(type => { const entity = S[type]; entity.title = labels["entity." + type + ".title"] || ORIGINAL_LABELS["entity." + type + ".title"]; entity.plural = labels["entity." + type + ".plural"] || ORIGINAL_LABELS["entity." + type + ".plural"]; (entity.fields || []).forEach(field => { if (field.label) field.label = labels["field." + type + "." + field.key] || ORIGINAL_LABELS["field." + type + "." + field.key]; }); }); }
-  applyAppearance();
-
   function hashPart(href) { return esc(href); }
   function itemHref(type, id) { return "#/item/" + type + "/" + encodeURIComponent(id); }
   function listHref(type) { return "#/list/" + type; }
@@ -1597,13 +1590,10 @@
     setView(pageHead("Impostazioni", "Personalizza il CRM e gestisci le copie di sicurezza.", "") +
       '<div class="grid-2">' +
         '<section class="panel"><div class="panel-head"><h2>Nomenclature condivise</h2></div><div class="panel-body"><p class="small muted">Le modifiche sono sincronizzate tra Segreteria e Direzione. I codici interni e i dati non vengono modificati. La modifica è riservata alla Direzione.</p><div class="settings-label-list">' + labelRows + '</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn btn-primary" data-action="save-labels">Salva nomenclature</button><button class="btn" data-action="reset-labels">Ripristina originali</button></div></div></section>' +
-        '<section class="panel"><div class="panel-head"><h2>Aspetto di questo computer</h2></div><div class="panel-body"><p class="small muted">Queste preferenze restano su questo computer e non vengono sincronizzate.</p><label class="field"><span>Tema</span><select id="appearance-theme"><option value="system">Come il sistema</option><option value="light">Chiaro</option><option value="dark">Scuro</option></select></label><label class="field"><span>Palette</span><select id="appearance-palette"><option value="ampioraggio">Ampioraggio</option><option value="ocean">Oceano</option><option value="forest">Bosco</option><option value="sunset">Tramonto</option><option value="lavender">Lavanda</option><option value="neutral">Neutra</option></select></label><p class="small muted">Le modifiche vengono applicate subito. Usa “Ripristina aspetto” per tornare alle impostazioni iniziali.</p><button class="btn" data-action="reset-appearance">Ripristina aspetto</button><hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><h2>Categorie dei soci</h2><textarea id="settings-member-types" rows="5">' + esc(mt) + '</textarea><div style="margin-top:10px"><button class="btn btn-primary" data-action="save-options">Salva categorie</button></div></div></section>' +
+        '<section class="panel"><div class="panel-head"><h2>Categorie dei soci</h2></div><div class="panel-body"><p class="small muted">Modifica l'elenco delle categorie disponibili nelle schede dei soci.</p><textarea id="settings-member-types" rows="5">' + esc(mt) + '</textarea><div style="margin-top:10px"><button class="btn btn-primary" data-action="save-options">Salva categorie</button></div></div></section>' +
         '<section class="panel"><div class="panel-head"><h2>Copia di sicurezza e dati</h2></div><div class="panel-body"><p class="small muted">I dati del CRM sono salvati nel database condiviso. Scarica periodicamente una copia di sicurezza.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-action="export-json">Scarica copia di sicurezza</button><button class="btn" data-action="import-json">Ripristina da file</button><input id="import-file" type="file" accept="application/json,.json" style="display:none"></div><hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-danger" data-action="clear-demo">Rimuovi i dati di esempio</button><button class="btn btn-danger" data-action="reset-all">Ricomincia da zero</button></div></div></section>' +
         '<section class="panel"><div class="panel-head"><h2>Come funziona</h2></div><div class="panel-body small"><p>Il CRM utilizza un database condiviso Supabase e richiede una connessione internet. Le modifiche vengono sincronizzate con il database.</p><p>Ogni utente accede con il proprio account. I permessi sono applicati anche dal database.</p></div></section>' +
       '</div>');
-    const prefs = readAppearance();
-    document.getElementById("appearance-theme").value = prefs.theme;
-    document.getElementById("appearance-palette").value = prefs.palette;
   }
 
   /* ---------------- Eventi ---------------- */
@@ -1824,7 +1814,6 @@
         try { await Store.saveSharedLabels({}); applyCustomLabels(); toast("Nomenclature originali ripristinate.", "ok"); render(); } catch (err) { toast("Impossibile ripristinare: " + err.message, "error"); }
         break;
       }
-      case "reset-appearance": localStorage.removeItem("ampioraggio_crm_appearance_v1"); applyAppearance(); render(); toast("Aspetto ripristinato.", "ok"); break;
       case "save-options": {
         const val = document.getElementById("settings-member-types").value.split("\n").map((x) => x.trim()).filter(Boolean);
         Store.setOptions("memberType", val); toast("Categorie salvate.", "ok"); render(); break;
@@ -1888,7 +1877,6 @@
   }
   function onChange(e) {
     const t = e.target;
-    if (t && (t.id === 'appearance-theme' || t.id === 'appearance-palette')) { saveAppearancePreference(t.id === 'appearance-theme' ? 'theme' : 'palette', t.value); applyAppearance(); return; }
     if (t && (t.id === "list-sort" || (t.matches && t.matches(".list-filter")))) { applyListControls(); return; }
     if (t && t.matches && t.matches('input[type="checkbox"][data-multi]')) {
       refreshMultiSelect(t.dataset.multi);
