@@ -1609,7 +1609,7 @@
     rows.sort((a,b)=>a.order-b.order);
     const active = rows.filter(r=>!r.archived);
     const archived = rows.filter(r=>r.archived);
-    const rowHTML = r => '<div class="managed-field-row"><div class="managed-field-main"><strong>' + esc(r.label) + '</strong><span class="small muted">' + esc(r.type) + (r.required?' · obbligatorio':'') + (r.custom?' · personalizzato':' · campo di sistema') + '</span></div><div class="managed-field-actions">' +
+    const rowHTML = r => '<div class="managed-field-row"><div class="managed-field-main"><strong>' + esc(r.label) + '</strong><span class="small muted">' + esc(({text:'Testo',textarea:'Testo lungo',number:'Numero',currency:'Importo',date:'Data',email:'Email',select:'Elenco',checkbox:'Sì / No',ref:'Collegamento', 'multi-ref':'Collegamenti',file:'File', 'ref-dynamic':'Collegamento dinamico'}[r.type] || r.type)) + (r.required?' · obbligatorio':'') + (r.custom?' · personalizzato':' · campo di sistema') + '</span></div><div class="managed-field-actions">' +
       (r.archived ? '<button class="btn btn-small" data-action="field-reactivate" data-type="' + esc(type) + '" data-key="' + esc(r.key) + '">Riattiva</button>' :
       '<button class="btn btn-small" data-action="field-edit" data-type="' + esc(type) + '" data-key="' + esc(r.key) + '">Modifica</button><button class="btn btn-small btn-danger" data-action="field-delete" data-type="' + esc(type) + '" data-key="' + esc(r.key) + '" data-custom="' + (r.custom?'1':'0') + '">Elimina</button>') +
       '</div></div>';
@@ -1635,7 +1635,7 @@
       '<div class="field"><label for="managed-field-type">Tipo di dato</label><select id="managed-field-type" '+(!custom?'disabled':'')+'>'+['text','textarea','number','currency','date','email','select','checkbox'].map(t=>'<option value="'+t+'"'+(t===fieldType?' selected':'')+'>'+({text:'Testo',textarea:'Testo lungo',number:'Numero',currency:'Importo (€)',date:'Data',email:'Email',select:'Elenco a scelta',checkbox:'Sì / No'}[t])+'</option>').join('')+'</select>'+(custom?'':'<span class="small muted">Il tipo dei campi di sistema è vincolato alla struttura dei dati esistente.</span>')+'</div>' +
       '<div class="field"><label><input id="managed-field-required" type="checkbox"'+(field.required?' checked':'')+'> Campo obbligatorio</label></div>' +
       '<div class="field full"><label><input id="managed-field-full" type="checkbox"'+((field.fullWidth||field.full_width)?' checked':'')+'> Mostra su tutta la larghezza del modulo</label></div>' +
-      '<div class="field full" id="managed-options-wrap" style="'+(fieldType==='select'?'':'display:none')+'"><label for="managed-field-options">Opzioni (una per riga)</label><textarea id="managed-field-options" rows="5">'+esc(options.join('\n'))+'</textarea></div>' +
+      '<div class="field full" id="managed-options-wrap" style="'+(fieldType==='select' && custom?'':'display:none')+'"><label for="managed-field-options">Opzioni (una per riga)</label><textarea id="managed-field-options" rows="5">'+esc(options.join('\n'))+'</textarea></div>' +
       '<p class="small muted full">I campi personalizzati salvano i propri valori separatamente dai campi standard. I campi standard mantengono il tipo tecnico originale.</p></div></div>' +
       '<div class="modal-foot"><button class="btn" data-action="close-modal">Annulla</button><button class="btn btn-primary" data-action="field-save" data-type="'+esc(type)+'" data-key="'+esc(key||'')+'" data-custom="'+(custom?'1':'0')+'">Salva campo</button></div></div></div>';
   }

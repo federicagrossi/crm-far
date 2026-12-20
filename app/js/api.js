@@ -971,11 +971,19 @@ let lastSaveError = null;
       }));
     }
     
+    const customValues = [];
+    for (const [cacheKey, fields] of customFieldValues.entries()) {
+      const splitAt = cacheKey.indexOf(':');
+      const entityType = cacheKey.slice(0, splitAt);
+      const recordId = cacheKey.slice(splitAt + 1);
+      Object.entries(fields || {}).forEach(([fieldKey, value]) => customValues.push({ entityType, recordId, fieldKey, value }));
+    }
     const state = {
       entities,
+      customFields: { definitions: customFieldDefinitions, values: customValues },
       currentUserId: currentUser?.id,
       exportedAt: now(),
-      version: 'supabase-2.0'
+      version: 'supabase-2.1'
     };
     
     return JSON.stringify(state, null, 2);
@@ -989,6 +997,13 @@ let lastSaveError = null;
     const state = JSON.parse(jsonString);
     const report = { imported: 0, skipped: 0, errors: [] };
     
+    // Ripristina prima le definizioni, così i campi personalizzati vengono esclusi
+    // dalle colonne standard e i relativi valori sono salvati nella tabella dedicata.
+    for (const definition of (state.customFields?.definitions || [])) {
+      try { await saveCustomFieldDefinition(definition); }
+      catch (err) { report.errors.push({ entity: 'custom_field_definitions', id: definition.fieldKey, error: err.message }); report.skipped++; }
+    }
+
     const order = [
       'contacts', 'affiliations', 'members', 'payments',
       'opportunities', 'calls', 'events', 'projects',
@@ -1011,6 +1026,19 @@ let lastSaveError = null;
       }
     }
     
+    // Importa anche la copia esplicita dei valori personalizzati; l'upsert
+    // rende sicuro il passaggio anche quando i valori erano già inclusi nelle schede.
+    const groupedCustomValues = new Map();
+    (state.customFields?.values || []).forEach(item => {
+      const key = item.entityType + ':' + item.recordId;
+      if (!groupedCustomValues.has(key)) groupedCustomValues.set(key, { entity: item.entityType, recordId: item.recordId, values: {} });
+      groupedCustomValues.get(key).values[item.fieldKey] = item.value;
+    });
+    for (const item of groupedCustomValues.values()) {
+      try { await saveCustomFieldValues(item.entity, item.recordId, item.values); }
+      catch (err) { report.errors.push({ entity: 'custom_field_values', id: item.recordId, error: err.message }); report.skipped++; }
+    }
+
     clearCache();
     await preloadAllEntities();
     return report;
