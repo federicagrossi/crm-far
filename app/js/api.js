@@ -33,6 +33,7 @@
   let supabase = null;
   let currentUser = null;
   let currentProfile = null;
+  let passwordRecoveryMode = false;
   let authStateCallbacks = [];
   let isInitialized = false;
   let initPromise = null;
@@ -213,6 +214,7 @@ let lastSaveError = null;
 
         // Listener cambiamento stato auth
         supabase.auth.onAuthStateChange(async (event, session) => {
+          if (event === 'PASSWORD_RECOVERY') passwordRecoveryMode = true;
           currentUser = session?.user ?? null;
           if (currentUser) {
             const { data: profile } = await supabase
@@ -372,11 +374,26 @@ let lastSaveError = null;
 
   async function resetPassword(email) {
     await init();
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: window.location.origin
+    const { error } = await supabase.auth.resetPasswordForEmail(String(email || '').trim().toLowerCase(), {
+      redirectTo: window.location.origin + '/'
     });
     if (error) throw new Error(error.message);
   }
+
+  async function updatePassword(newPassword) {
+    await init();
+    if (!passwordRecoveryMode) throw new Error('Il collegamento di recupero non è attivo. Richiedi una nuova email.');
+    if (String(newPassword || '').length < 8) throw new Error('La password deve contenere almeno 8 caratteri.');
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) throw new Error(error.message);
+    passwordRecoveryMode = false;
+    await supabase.auth.signOut();
+    currentUser = null;
+    currentProfile = null;
+    clearCache();
+  }
+
+  function isPasswordRecovery() { return passwordRecoveryMode; }
 
   // SINCRONE per compatibilità
   function getCurrentUser() { return currentUser; }
@@ -873,7 +890,7 @@ let lastSaveError = null;
   // ============================================================
   // API ASINCRONA (nuovo codice)
   window.Api = {
-    init, login, logout, resetPassword,
+    init, login, logout, resetPassword, updatePassword, isPasswordRecovery,
     getCurrentUser, getCurrentProfile, isAuthenticated, onAuthStateChange,
     getRole, canFinance, canEdit, canAdmin, canSee, getVisibleFields,
     list, find, create, update, remove, count, search,
@@ -915,6 +932,8 @@ let lastSaveError = null;
     logout: async () => { await logout(); },
     createFirstUser: async () => { /* utenti via inviti Supabase Dashboard */ },
     resetPassword: async (email) => { await resetPassword(email); },
+    updatePassword: async (password) => { await updatePassword(password); },
+    isPasswordRecovery,
     currentUser: getCurrentUser,
     role: getRole,
     canFinance, canEdit, canAdmin,
