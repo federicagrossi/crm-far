@@ -4,8 +4,8 @@ on:
   push:
     branches:
       - desktop-app
-    paths-ignore:
-      - "DESKTOP-WINDOWS.md"
+    tags:
+      - "v*"
   workflow_dispatch:
 
 permissions:
@@ -26,8 +26,15 @@ jobs:
       - name: Installa dipendenze
         run: npm install
 
-      - name: Controlla la sintassi dell'app desktop
-        run: node --check desktop/main.cjs
+      - name: Verifica sintassi di tutti i moduli JavaScript
+        shell: pwsh
+        run: |
+          node --check desktop/main.cjs
+          node --check app/js/api.js
+          node --check app/js/ui.js
+          node --check app/js/schema.js
+          node --check app/js/store.js
+          node --check app/js/main.js
 
       - name: Crea installer Windows e metadati aggiornamento
         run: npm run dist:win -- --publish never
@@ -41,11 +48,12 @@ jobs:
           retention-days: 30
 
       - name: Pubblica release per aggiornamento automatico
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.2
+          tag_name: ${{ github.ref_name }}
           target_commitish: ${{ github.sha }}
-          name: CRM Fondazione Ampioraggio v1.0.2
+          name: CRM Fondazione Ampioraggio ${{ github.ref_name }}
           generate_release_notes: true
           files: |
             dist/*.exe
