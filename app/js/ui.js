@@ -899,6 +899,7 @@
     }
     const btn = form.querySelector('button[type="submit"]');
     if (btn) { btn.disabled = true; btn.textContent = "Salvataggio…"; }
+    let uploadedStoragePath = null;
     try {
       // Gli allegati vengono caricati nel bucket privato prima di salvare i metadati.
       const fileInput = form.querySelector('[data-file-input]');
@@ -908,6 +909,7 @@
           linkedType: data.linkedType || null,
           linkedId: data.linkedId || null
         });
+        uploadedStoragePath = uploaded.storage_path;
         data.fileName = uploaded.file_name;
         data.fileSize = uploaded.file_size;
         data.fileType = uploaded.file_type;
@@ -931,6 +933,7 @@
         toast("Nuova scheda creata e selezionata.", "ok");
       } else { render(); toast("Salvato correttamente.", "ok"); }
     } catch (err) {
+      if (uploadedStoragePath) Api.deleteFile(uploadedStoragePath).catch(() => {});
       toast("Errore salvataggio: " + (err && err.message ? err.message : err), "err");
       if (btn) { btn.disabled = false; btn.textContent = "Salva"; }
       if (document.getElementById("form-error")) {
