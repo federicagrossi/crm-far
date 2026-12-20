@@ -38,7 +38,6 @@
   from = "/*"
   to = "/index.html"
   status = 200
-  conditions = {Role = ["authenticated"]}
 
 # Redirect login se non autenticato (gestito lato client da api.js)
 # Netlify Free non supporta role-based redirects nativi, 
