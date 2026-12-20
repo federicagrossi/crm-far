@@ -277,30 +277,43 @@ let lastSaveError = null;
         // Listener auth: non svuotare la cache ai normali rinnovi del token.
         // Supabase emette TOKEN_REFRESHED periodicamente; cancellare la cache a ogni evento
         // lasciava le schermate vuote perché il preload iniziale non veniva ripetuto.
-        supabase.auth.onAuthStateChange(async (event, session) => {
+        // Il callback Auth di Supabase non deve eseguire/attendere altre chiamate
+        // Supabase: farlo può bloccare il lock interno di Auth durante INITIAL_SESSION
+        // e lasciare l'app ferma alla schermata iniziale. Le operazioni asincrone
+        // vengono quindi differite fuori dal callback.
+        supabase.auth.onAuthStateChange((event, session) => {
           if (event === 'PASSWORD_RECOVERY') passwordRecoveryMode = true;
           const previousUserId = currentUser?.id ?? null;
           currentUser = session?.user ?? null;
           const currentUserId = currentUser?.id ?? null;
-          if (currentUser) {
-            const { data: profile } = await supabase
-              .from('profiles')
-              .select('*')
-              .eq('id', currentUser.id)
-              .single();
-            currentProfile = profile;
-          } else {
-            currentProfile = null;
-          }
-          await loadSharedLabels();
           if (previousUserId !== currentUserId) {
+            currentProfile = null;
             clearCache();
-            if (isInitialized && currentUser) {
-              preloadPromise = null;
-              await preloadAllEntities();
-            }
+            preloadPromise = null;
           }
-          authStateCallbacks.forEach(cb => cb(event, session));
+          setTimeout(async () => {
+            try {
+              if (currentUser && currentUser.id === currentUserId) {
+                const { data: profile, error } = await supabase
+                  .from('profiles')
+                  .select('*')
+                  .eq('id', currentUserId)
+                  .single();
+                if (error) console.warn('[API] Profilo non caricato dopo evento Auth:', error.message);
+                currentProfile = profile || null;
+                await loadSharedLabels();
+                if (isInitialized && previousUserId !== currentUserId) {
+                  await preloadAllEntities();
+                }
+              } else if (!currentUser) {
+                currentProfile = null;
+                sharedLabels = {};
+              }
+            } catch (err) {
+              console.warn('[API] Aggiornamento stato Auth non riuscito:', err.message);
+            }
+            authStateCallbacks.forEach(cb => cb(event, session));
+          }, 0);
         });
 
         // Recupera sessione esistente
