@@ -392,11 +392,10 @@ let lastSaveError = null;
 
   async function saveCustomFieldValues(entity, recordId, values) {
     const entries = Object.entries(values || {});
-    for (const [fieldKey, value] of entries) {
-      const payload = { entity_type: entity, record_id: recordId, field_key: fieldKey, value: value === undefined ? null : value, updated_at: now() };
-      const { error } = await supabase.from('custom_field_values').upsert(payload, { onConflict: 'entity_type,record_id,field_key' });
-      if (error) throw error;
-    }
+    if (!entries.length) return;
+    const payload = entries.map(([fieldKey, value]) => ({ entity_type: entity, record_id: recordId, field_key: fieldKey, value: value === undefined ? null : value, updated_at: now() }));
+    const { error } = await supabase.from('custom_field_values').upsert(payload, { onConflict: 'entity_type,record_id,field_key' });
+    if (error) throw error;
     const cacheKey = entity + ':' + recordId;
     customFieldValues.set(cacheKey, Object.assign({}, customFieldValues.get(cacheKey) || {}, values || {}));
   }
@@ -780,10 +779,6 @@ let lastSaveError = null;
     // Converte risposta snake_case -> camelCase per cache
     const camelData = toCamelCase(data);
     if (Object.keys(customValues).length) { await saveCustomFieldValues(entity, camelData.id, customValues); camelData.customFields = customValues; Object.assign(camelData, customValues); }
-    if (entity === 'documents' && current.storagePath && changes.storagePath && current.storagePath !== changes.storagePath) {
-      const { error: oldFileError } = await supabase.storage.from('crm-documents').remove([current.storagePath]);
-      if (oldFileError) console.warn('[API] Vecchio allegato da ripulire:', oldFileError.message);
-    }
     
     // Aggiorna cache immediatamente
     const cache = getEntityCache(entity);
@@ -830,6 +825,10 @@ let lastSaveError = null;
 
     // Converte risposta
     const camelData = toCamelCase(data);
+    if (entity === 'documents' && current.storagePath && changes.storagePath && current.storagePath !== changes.storagePath) {
+      const { error: oldFileError } = await supabase.storage.from('crm-documents').remove([current.storagePath]);
+      if (oldFileError) console.warn('[API] Vecchio allegato da ripulire:', oldFileError.message);
+    }
     if (Object.keys(customValues).length) { await saveCustomFieldValues(entity, id, customValues); camelData.customFields = Object.assign({}, current.customFields || {}, customValues); Object.assign(camelData, customValues); }
 
     // Aggiorna cache
