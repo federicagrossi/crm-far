@@ -123,14 +123,12 @@ CREATE TABLE public.affiliations (
     created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
-    CONSTRAINT affiliations_no_self_ref CHECK (person_id <> org_id),
-    CONSTRAINT affiliations_person_kind CHECK (
-        EXISTS (SELECT 1 FROM public.contacts WHERE id = person_id AND kind = 'Persona')
-    ),
-    CONSTRAINT affiliations_org_kind CHECK (
-        EXISTS (SELECT 1 FROM public.contacts WHERE id = org_id AND kind = 'Organizzazione')
-    )
+    CONSTRAINT affiliations_no_self_ref CHECK (person_id <> org_id)
 );
+
+-- NOTA: i vincoli CHECK che verificano kind='Persona'/'Organizzazione'
+-- sono implementati da trigger (v. validate_affiliation_kinds) perché
+-- PostgreSQL non ammette sottoquery nei CHECK constraint.
 
 CREATE INDEX idx_affiliations_person ON public.affiliations(person_id);
 CREATE INDEX idx_affiliations_org ON public.affiliations(org_id);
@@ -139,6 +137,31 @@ CREATE INDEX idx_affiliations_dates ON public.affiliations(start_date, end_date)
 CREATE TRIGGER affiliations_updated_at
 BEFORE UPDATE ON public.affiliations
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+-- Trigger: verifica che person_id riferisca a una Persona e org_id a un'Organizzazione
+CREATE OR REPLACE FUNCTION public.validate_affiliation_kinds()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM public.contacts
+        WHERE id = NEW.person_id AND kind <> 'Persona'
+    ) THEN
+        RAISE EXCEPTION 'person_id deve riferirsi a un contatto di tipo Persona';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM public.contacts
+        WHERE id = NEW.org_id AND kind <> 'Organizzazione'
+    ) THEN
+        RAISE EXCEPTION 'org_id deve riferirsi a un contatto di tipo Organizzazione';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS affiliations_validate_kinds ON public.affiliations;
+CREATE TRIGGER affiliations_validate_kinds
+BEFORE INSERT OR UPDATE ON public.affiliations
+FOR EACH ROW EXECUTE FUNCTION public.validate_affiliation_kinds();
 
 -- ============================================================
 -- 3. MEMBERS
@@ -198,52 +221,7 @@ BEFORE UPDATE ON public.payments
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ============================================================
--- 5. ACTIVITIES
--- ============================================================
-CREATE TABLE public.activities (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    date date NOT NULL DEFAULT CURRENT_DATE,
-    type activity_type NOT NULL DEFAULT 'Incontro',
-    title text NOT NULL,
-    description text,
-    people uuid[] NOT NULL DEFAULT '{}',
-    orgs uuid[] NOT NULL DEFAULT '{}',
-    members uuid[] NOT NULL DEFAULT '{}',
-    participating_members uuid[] NOT NULL DEFAULT '{}',
-    contributing_members uuid[] NOT NULL DEFAULT '{}',
-    proposed_by_member_id uuid REFERENCES public.members(id) ON DELETE SET NULL,
-    contribution_type member_contribution_type,
-    opportunity_id uuid REFERENCES public.opportunities(id) ON DELETE SET NULL,
-    call_id uuid REFERENCES public.calls(id) ON DELETE SET NULL,
-    project_id uuid REFERENCES public.projects(id) ON DELETE SET NULL,
-    event_id uuid REFERENCES public.events(id) ON DELETE SET NULL,
-    next_step text,
-    due_date date,
-    notes text,
-    created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE INDEX idx_activities_date ON public.activities(date DESC);
-CREATE INDEX idx_activities_type ON public.activities(type);
-CREATE INDEX idx_activities_people ON public.activities USING gin (people);
-CREATE INDEX idx_activities_orgs ON public.activities USING gin (orgs);
-CREATE INDEX idx_activities_members ON public.activities USING gin (members);
-CREATE INDEX idx_activities_participating ON public.activities USING gin (participating_members);
-CREATE INDEX idx_activities_contributing ON public.activities USING gin (contributing_members);
-CREATE INDEX idx_activities_opportunity ON public.activities(opportunity_id);
-CREATE INDEX idx_activities_call ON public.activities(call_id);
-CREATE INDEX idx_activities_project ON public.activities(project_id);
-CREATE INDEX idx_activities_event ON public.activities(event_id);
-CREATE INDEX idx_activities_due_date ON public.activities(due_date);
-
-CREATE TRIGGER activities_updated_at
-BEFORE UPDATE ON public.activities
-FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
--- ============================================================
--- 6. OPPORTUNITIES
+-- 6. OPPORTUNITIES (Sviluppi)
 -- ============================================================
 CREATE TABLE public.opportunities (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

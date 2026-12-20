@@ -118,14 +118,12 @@ CREATE TABLE public.affiliations (
     created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
-    CONSTRAINT affiliations_no_self_ref CHECK (person_id <> org_id),
-    CONSTRAINT affiliations_person_kind CHECK (
-        EXISTS (SELECT 1 FROM public.contacts WHERE id = person_id AND kind = 'Persona')
-    ),
-    CONSTRAINT affiliations_org_kind CHECK (
-        EXISTS (SELECT 1 FROM public.contacts WHERE id = org_id AND kind = 'Organizzazione')
-    )
+    CONSTRAINT affiliations_no_self_ref CHECK (person_id <> org_id)
 );
+
+-- NOTA: i vincoli CHECK che verificano kind='Persona'/'Organizzazione'
+-- sono implementati da trigger (v. validate_affiliation_kinds) perché
+-- PostgreSQL non ammette sottoquery nei CHECK constraint.
 
 CREATE INDEX idx_affiliations_person ON public.affiliations(person_id);
 CREATE INDEX idx_affiliations_org ON public.affiliations(org_id);
@@ -134,6 +132,31 @@ CREATE INDEX idx_affiliations_dates ON public.affiliations(start_date, end_date)
 CREATE TRIGGER affiliations_updated_at
 BEFORE UPDATE ON public.affiliations
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+-- Trigger: verifica che person_id riferisca a una Persona e org_id a un'Organizzazione
+CREATE OR REPLACE FUNCTION public.validate_affiliation_kinds()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM public.contacts
+        WHERE id = NEW.person_id AND kind <> 'Persona'
+    ) THEN
+        RAISE EXCEPTION 'person_id deve riferirsi a un contatto di tipo Persona';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM public.contacts
+        WHERE id = NEW.org_id AND kind <> 'Organizzazione'
+    ) THEN
+        RAISE EXCEPTION 'org_id deve riferirsi a un contatto di tipo Organizzazione';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS affiliations_validate_kinds ON public.affiliations;
+CREATE TRIGGER affiliations_validate_kinds
+BEFORE INSERT OR UPDATE ON public.affiliations
+FOR EACH ROW EXECUTE FUNCTION public.validate_affiliation_kinds();
 
 -- ============================================================
 -- 3. MEMBERS (Soci)
@@ -193,52 +216,7 @@ BEFORE UPDATE ON public.payments
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ============================================================
--- 5. ACTIVITIES (Interazioni e attività)
--- ============================================================
-CREATE TABLE public.activities (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    date date NOT NULL DEFAULT CURRENT_DATE,
-    type activity_type NOT NULL DEFAULT 'Incontro',
-    title text NOT NULL,
-    description text,
-    people uuid[] NOT NULL DEFAULT '{}',           -- contatti (Persona)
-    orgs uuid[] NOT NULL DEFAULT '{}',             -- contatti (Organizzazione)
-    members uuid[] NOT NULL DEFAULT '{}',          -- soci (generico)
-    participating_members uuid[] NOT NULL DEFAULT '{}',
-    contributing_members uuid[] NOT NULL DEFAULT '{}',
-    proposed_by_member_id uuid REFERENCES public.members(id) ON DELETE SET NULL,
-    contribution_type member_contribution_type,
-    opportunity_id uuid REFERENCES public.opportunities(id) ON DELETE SET NULL,
-    call_id uuid REFERENCES public.calls(id) ON DELETE SET NULL,
-    project_id uuid REFERENCES public.projects(id) ON DELETE SET NULL,
-    event_id uuid REFERENCES public.events(id) ON DELETE SET NULL,
-    next_step text,
-    due_date date,
-    notes text,
-    created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE INDEX idx_activities_date ON public.activities(date DESC);
-CREATE INDEX idx_activities_type ON public.activities(type);
-CREATE INDEX idx_activities_people ON public.activities USING gin (people);
-CREATE INDEX idx_activities_orgs ON public.activities USING gin (orgs);
-CREATE INDEX idx_activities_members ON public.activities USING gin (members);
-CREATE INDEX idx_activities_participating ON public.activities USING gin (participating_members);
-CREATE INDEX idx_activities_contributing ON public.activities USING gin (contributing_members);
-CREATE INDEX idx_activities_opportunity ON public.activities(opportunity_id);
-CREATE INDEX idx_activities_call ON public.activities(call_id);
-CREATE INDEX idx_activities_project ON public.activities(project_id);
-CREATE INDEX idx_activities_event ON public.activities(event_id);
-CREATE INDEX idx_activities_due_date ON public.activities(due_date);
-
-CREATE TRIGGER activities_updated_at
-BEFORE UPDATE ON public.activities
-FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
--- ============================================================
--- 6. OPPORTUNITIES (Sviluppi)
+-- 5. EVENTS (Eventi e Jazz'Inn)
 -- ============================================================
 CREATE TABLE public.opportunities (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -257,7 +235,7 @@ CREATE TABLE public.opportunities (
     next_step text,
     next_step_date date,
     outcome text,
-    project_id uuid REFERENCES public.projects(id) ON DELETE SET NULL,
+    project_id uuid,  -- FK su projects aggiunta dopo (riferimento circolare)
     call_id uuid REFERENCES public.calls(id) ON DELETE SET NULL,
     certainty certainty_level NOT NULL DEFAULT 'Da verificare',
     created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
@@ -279,7 +257,7 @@ BEFORE UPDATE ON public.opportunities
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ============================================================
--- 7. CALLS (Bandi e finanziamenti)
+-- 10. RESULTS (Risultati e impatto)
 -- ============================================================
 CREATE TABLE public.calls (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -353,50 +331,10 @@ CREATE TRIGGER projects_updated_at
 BEFORE UPDATE ON public.projects
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
--- ============================================================
--- 9. EVENTS (Eventi e Jazz'Inn)
--- ============================================================
-CREATE TABLE public.events (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    title text NOT NULL,
-    type event_type NOT NULL DEFAULT 'Altro',
-    edition text,
-    date_start date NOT NULL,
-    date_end date,
-    place text,
-    description text,
-    participants uuid[] NOT NULL DEFAULT '{}',
-    orgs uuid[] NOT NULL DEFAULT '{}',
-    members uuid[] NOT NULL DEFAULT '{}',
-    participating_members uuid[] NOT NULL DEFAULT '{}',
-    contributing_members uuid[] NOT NULL DEFAULT '{}',
-    partners uuid[] NOT NULL DEFAULT '{}',
-    case_givers uuid[] NOT NULL DEFAULT '{}',
-    facilitators uuid[] NOT NULL DEFAULT '{}',
-    tables_text text,
-    relationships_text text,
-    proposals_text text,
-    outcomes_text text,
-    notes text,
-    created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE INDEX idx_events_dates ON public.events(date_start, date_end);
-CREATE INDEX idx_events_type ON public.events(type);
-CREATE INDEX idx_events_participants ON public.events USING gin (participants);
-CREATE INDEX idx_events_orgs ON public.events USING gin (orgs);
-CREATE INDEX idx_events_members ON public.events USING gin (members);
-CREATE INDEX idx_events_participating ON public.events USING gin (participating_members);
-CREATE INDEX idx_events_contributing ON public.events USING gin (contributing_members);
-CREATE INDEX idx_events_partners ON public.events USING gin (partners);
-CREATE INDEX idx_events_case_givers ON public.events USING gin (case_givers);
-CREATE INDEX idx_events_facilitators ON public.events USING gin (facilitators);
-
-CREATE TRIGGER events_updated_at
-BEFORE UPDATE ON public.events
-FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+-- Chiude il riferimento circolare opportunities <-> projects
+ALTER TABLE public.opportunities
+    ADD CONSTRAINT fk_opportunities_projects
+    FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE SET NULL;
 
 -- ============================================================
 -- 10. RESULTS (Risultati e impatto)
@@ -935,6 +873,8 @@ ON CONFLICT (key) DO NOTHING;
 -- TRIGGER AUTO-CREAZIONE PROFILO (auth.users → public.profiles)
 -- ============================================================
 -- Da eseguire DOPO la migrazione schema (richiede SECURITY DEFINER per bypassare RLS iniziale)
+-- NOTA: il ruolo e i privilegi non vengono mai desunti da raw_user_meta_data (dati utente).
+-- Vengono assegnati esclusivamente dall'amministratore nella tabella public.profiles.
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
 BEGIN
@@ -943,12 +883,12 @@ BEGIN
         NEW.id,
         NEW.email,
         COALESCE(NEW.raw_user_meta_data->>'full_name', ''),
-        COALESCE(NEW.raw_user_meta_data->>'role', 'collaboratore')::user_role,
-        COALESCE((NEW.raw_user_meta_data->>'can_finance')::boolean, false),
-        COALESCE((NEW.raw_user_meta_data->>'can_edit')::boolean, true),
-        COALESCE((NEW.raw_user_meta_data->>'can_admin')::boolean, false),
-        COALESCE((NEW.raw_user_meta_data->>'can_see')::text[], '{}'),
-        COALESCE((NEW.raw_user_meta_data->>'visible_fields')::jsonb, '{}'),
+        'collaboratore'::user_role,          -- default sicuro, aggiornato solo dall'amministratore
+        false,                               -- can_finance: assegnato solo dall'amministratore
+        true,                                -- can_edit: default per tutti gli utenti attivi
+        false,                               -- can_admin: assegnato solo dall'amministratore
+        '{}',                                -- can_see: assegnato solo dall'amministratore
+        '{}',                                -- visible_fields: assegnato solo dall'amministratore
         true
     );
     RETURN NEW;
@@ -965,6 +905,7 @@ FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 -- ============================================================
 -- Aggiunge app_metadata.role, can_finance, can_edit, can_admin al JWT
 -- Configurare in Dashboard → Authentication → Hooks → Custom Access Token Hook
+-- Legge esclusivamente da public.profiles (dati amministrativi, non modificabili dall'utente)
 CREATE OR REPLACE FUNCTION public.custom_access_token_hook(event jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
@@ -974,7 +915,7 @@ DECLARE
     can_ed boolean;
     can_adm boolean;
 BEGIN
-    -- Estrae ruolo e permessi dal profilo
+    -- Estrae ruolo e permessi dal profilo amministrativo (non da raw_user_meta_data)
     SELECT role, can_finance, can_edit, can_admin
     INTO user_role, can_fin, can_ed, can_adm
     FROM public.profiles
@@ -1004,5 +945,6 @@ COMMENT ON COLUMN public.documents.storage_path IS 'Path in Supabase Storage buc
 COMMENT ON TABLE public.links IS 'Collegamenti bidirezionali tra qualsiasi coppia di entità';
 COMMENT ON VIEW public.results_public IS 'Vista risultati senza economic_impact per Collaboratori';
 COMMENT ON VIEW public.users IS 'Alias compatibilità per codice legacy - mappa su profiles';
-COMMENT ON FUNCTION public.handle_new_user IS 'Trigger: crea profilo automaticamente al primo login (invito Supabase)';
-COMMENT ON FUNCTION public.custom_access_token_hook IS 'Hook JWT: aggiunge ruolo e permessi ad app_metadata per RLS';
+COMMENT ON FUNCTION public.handle_new_user IS 'Trigger: crea profilo automaticamente al primo login (invito Supabase). Ruolo default collaboratore, privilegi assegnati solo dall\'amministratore.';
+COMMENT ON FUNCTION public.custom_access_token_hook IS 'Hook JWT: aggiunge ruolo e permessi da public.profiles ad app_metadata per RLS';
+COMMENT ON FUNCTION public.validate_affiliation_kinds IS 'Trigger: verifica che person_id sia una Persona e org_id un\'Organizzazione (sostituisce CHECK con sottoquery non ammesse)';
