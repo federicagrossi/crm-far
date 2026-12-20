@@ -937,7 +937,7 @@ let lastSaveError = null;
     currentUser: getCurrentUser,
     role: getRole,
     canFinance, canEdit, canAdmin,
-    canSee: (type) => { if (type === 'users' || type === 'audit' || type === 'settings') return canAdmin(); return !!currentUser() ? ENTITIES.includes(type) : false; },
+    canSee: (type) => { if (type === 'users' || type === 'audit' || type === 'settings') return canAdmin(); return !!currentUser ? ENTITIES.includes(type) : false; },
     canViewField: (field) => !(field?.sensitive && !canFinance()) && !(field?.key === 'passwordHash'),
     visibleFields: (type) => {
       const s = window.SCHEMA?.[type];
