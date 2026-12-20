@@ -356,3 +356,11 @@ button,input,select,textarea{font:inherit}
 .dashboard-completed-row{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}
 .dashboard-completed-row:last-child{border-bottom:0}
 .dashboard-completed-row p{margin:5px 0 0}
+
+
+/* Controlli di ordinamento e filtro nelle liste */
+.list-controls{display:flex;flex-wrap:wrap;align-items:end;gap:12px;padding:14px 18px;border-bottom:1px solid var(--border,#e5e7eb)}
+.list-controls label{display:flex;flex-direction:column;gap:5px;min-width:170px;flex:1}
+.list-controls select{max-width:100%;min-height:38px}
+.list-controls .btn{min-height:38px}
+@media(max-width:640px){.list-controls label{min-width:100%}.list-controls .btn{width:100%}}

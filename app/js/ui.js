@@ -679,7 +679,7 @@
           const filterData = {};
           fields.forEach(f => { const value=rec[f.key]; filterData[f.key]=f.type==="ref"?(value?Store.labelFor(f.ref,value):""):String(value===null||value===undefined?"":value); });
           const nameValue=rec.name||rec.title||"";
-          const dateData=fields.filter(f=>f.type==="date").map(f=>' data-sort-'+esc(f.key)+'="'+esc(rec[f.key]||"")+'"').join("");
+          const dateData=fields.filter(f=>f.type==="date").map(f=>' data-sort-'+esc(f.key.replace(/[A-Z]/g,m=>"-"+m.toLowerCase()))+'="'+esc(rec[f.key]||"")+'"').join("");
           return '<tr class="filter-row" data-search="' + esc(search) + '" data-filters="' + esc(JSON.stringify(filterData)) + '" data-sort-name="' + esc(String(nameValue).toLocaleLowerCase("it")) + '"' + dateData + '>' +
             cols.map((f, i) => "<td>" + cellHTML(f, rec, i === 0) + "</td>").join("") +
             (canNew || Store.canEdit() ? '<td class="row-actions">' +
