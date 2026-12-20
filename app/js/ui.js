@@ -1590,6 +1590,48 @@
           esc(S[a.type] ? S[a.type].title : a.type) + '</td><td>' + esc(a.target) + "</td></tr>").join("") + "</tbody></table></div>"
         : '<div class="empty">Nessuna operazione registrata.</div>') + "</div>");
   }
+  let fieldManagerSection = "contacts";
+  function fieldManagerHTML(type) {
+    const base = (S[type]?.fields || []);
+    const defs = Store.getFieldDefinitions(type);
+    const rows = base.map((field, index) => {
+      const def = defs.find(d => d.fieldKey === field.key);
+      return { key: field.key, label: def?.label || field.label, type: field.type, custom: false, archived: !!def?.archived, required: def ? !!def.required : !!field.required, full: def ? !!def.fullWidth : !!field.full, order: index };
+    });
+    defs.filter(d => d.isCustom).forEach(d => rows.push({ key:d.fieldKey, label:d.label, type:d.fieldType, custom:true, archived:!!d.archived, required:!!d.required, full:!!d.fullWidth, order:Number(d.sortOrder)||999 }));
+    rows.sort((a,b)=>a.order-b.order);
+    const active = rows.filter(r=>!r.archived);
+    const archived = rows.filter(r=>r.archived);
+    const rowHTML = r => '<div class="managed-field-row"><div class="managed-field-main"><strong>' + esc(r.label) + '</strong><span class="small muted">' + esc(r.type) + (r.required?' · obbligatorio':'') + (r.custom?' · personalizzato':' · campo di sistema') + '</span></div><div class="managed-field-actions">' +
+      (r.archived ? '<button class="btn btn-small" data-action="field-reactivate" data-type="' + esc(type) + '" data-key="' + esc(r.key) + '">Riattiva</button>' :
+      '<button class="btn btn-small" data-action="field-edit" data-type="' + esc(type) + '" data-key="' + esc(r.key) + '">Modifica</button><button class="btn btn-small btn-danger" data-action="field-delete" data-type="' + esc(type) + '" data-key="' + esc(r.key) + '" data-custom="' + (r.custom?'1':'0') + '">Elimina</button>') +
+      '</div></div>';
+    return '<div class="field-manager"><div class="field-manager-toolbar"><label>Sezione del CRM<select id="field-manager-section">' +
+      Object.keys(S).filter(t=>t!=="users").map(t=>'<option value="' + esc(t) + '"' + (t===type?' selected':'') + '>' + esc(S[t].plural) + '</option>').join("") +
+      '</select></label><button class="btn btn-primary" data-action="field-add" data-type="' + esc(type) + '">+ Aggiungi campo</button></div>' +
+      '<p class="small muted">Gestisci i campi della sezione selezionata. Le modifiche sono condivise tra i PC autorizzati.</p>' +
+      '<div class="managed-field-list">' + (active.length?active.map(rowHTML).join(""):'<div class="empty small">Nessun campo attivo.</div>') + '</div>' +
+      (archived.length?'<details class="managed-archived"><summary>Campi rimossi dal modulo ('+archived.length+')</summary>'+archived.map(rowHTML).join("")+'</details>':'') +
+      '</div>';
+  }
+  function openFieldEditor(type, key) {
+    const base = (S[type]?.fields || []).find(f=>f.key===key);
+    const def = Store.getFieldDefinitions(type).find(d=>d.fieldKey===key);
+    const custom = key ? !!def?.isCustom : true;
+    const field = def || base || {};
+    const fieldType = field.fieldType || field.type || "text";
+    const title = key ? "Modifica campo" : "Nuovo campo";
+    const options = Array.isArray(field.options) ? field.options : (typeof field.options==="string" ? Store.getOptions(field.options).map(o=>o.v) : []);
+    document.getElementById("modal-root").innerHTML =
+      '<div class="modal-backdrop" data-action="close-modal"><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h2>'+title+'</h2><button class="x" data-action="close-modal">×</button></div>' +
+      '<div class="modal-body"><div class="form-grid"><div class="field full"><label for="managed-field-label">Nome del campo</label><input id="managed-field-label" value="'+esc(field.label||'')+'" maxlength="80"></div>' +
+      '<div class="field"><label for="managed-field-type">Tipo di dato</label><select id="managed-field-type" '+(!custom?'disabled':'')+'>'+['text','textarea','number','currency','date','email','select','checkbox'].map(t=>'<option value="'+t+'"'+(t===fieldType?' selected':'')+'>'+({text:'Testo',textarea:'Testo lungo',number:'Numero',currency:'Importo (€)',date:'Data',email:'Email',select:'Elenco a scelta',checkbox:'Sì / No'}[t])+'</option>').join('')+'</select>'+(custom?'':'<span class="small muted">Il tipo dei campi di sistema è vincolato alla struttura dei dati esistente.</span>')+'</div>' +
+      '<div class="field"><label><input id="managed-field-required" type="checkbox"'+(field.required?' checked':'')+'> Campo obbligatorio</label></div>' +
+      '<div class="field full"><label><input id="managed-field-full" type="checkbox"'+((field.fullWidth||field.full_width)?' checked':'')+'> Mostra su tutta la larghezza del modulo</label></div>' +
+      '<div class="field full" id="managed-options-wrap" style="'+(fieldType==='select'?'':'display:none')+'"><label for="managed-field-options">Opzioni (una per riga)</label><textarea id="managed-field-options" rows="5">'+esc(options.join('\n'))+'</textarea></div>' +
+      '<p class="small muted full">I campi personalizzati salvano i propri valori separatamente dai campi standard. I campi standard mantengono il tipo tecnico originale.</p></div></div>' +
+      '<div class="modal-foot"><button class="btn" data-action="close-modal">Annulla</button><button class="btn btn-primary" data-action="field-save" data-type="'+esc(type)+'" data-key="'+esc(key||'')+'" data-custom="'+(custom?'1':'0')+'">Salva campo</button></div></div></div>';
+  }
   function renderSettings() {
     const mt = (Store.state.settings.options.memberType || []).join("\n");
     const labels = Store.getSharedLabels ? Store.getSharedLabels() : {};
@@ -1602,12 +1644,12 @@
       const entity = S[type];
       rows.push({ key: "entity." + type + ".title", label: "Titolo scheda · " + entity.title, value: labels["entity." + type + ".title"] || entity.title });
       rows.push({ key: "entity." + type + ".plural", label: "Titolo elenco · " + entity.plural, value: labels["entity." + type + ".plural"] || entity.plural });
-      (entity.fields || []).forEach(field => { if (field.label) rows.push({ key: "field." + type + "." + field.key, label: "Campo · " + entity.title + " / " + field.label, value: labels["field." + type + "." + field.key] || field.label }); });
     });
     const labelRows = rows.map(row => '<label class="settings-label-row"><span>' + esc(row.label) + '</span><input type="text" data-label-key="' + esc(row.key) + '" value="' + esc(row.value) + '"></label>').join("");
     setView(pageHead("Impostazioni", "Personalizza il CRM e gestisci le copie di sicurezza.", "") +
+      '<section class="panel"><div class="panel-head"><h2>Gestione dei campi</h2></div><div class="panel-body"><p class="small muted">Aggiungi, modifica, rimuovi o riattiva i campi di ogni sezione. La gestione è riservata all’amministrazione.</p>' + fieldManagerHTML(fieldManagerSection) + '</div></section>' +
       '<div class="grid-2">' +
-        '<section class="panel"><div class="panel-head"><h2>Nomenclature condivise</h2></div><div class="panel-body"><p class="small muted">Le modifiche sono sincronizzate tra Segreteria e Direzione. I codici interni e i dati non vengono modificati. La modifica è riservata alla Direzione.</p><div class="settings-label-list">' + labelRows + '</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn btn-primary" data-action="save-labels">Salva nomenclature</button><button class="btn" data-action="reset-labels">Ripristina originali</button></div></div></section>' +
+        '<section class="panel"><div class="panel-head"><h2>Nomi di menu e sezioni</h2></div><div class="panel-body"><p class="small muted">Modifica le etichette del menu e i titoli delle sezioni. Le modifiche sono condivise.</p><div class="settings-label-list">' + labelRows + '</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn btn-primary" data-action="save-labels">Salva nomi</button><button class="btn" data-action="reset-labels">Ripristina originali</button></div></div></section>' +
         '<section class="panel"><div class="panel-head"><h2>Categorie dei soci</h2></div><div class="panel-body"><p class="small muted">Modifica le categorie disponibili nelle schede dei soci.</p><textarea id="settings-member-types" rows="5">' + esc(mt) + '</textarea><div style="margin-top:10px"><button class="btn btn-primary" data-action="save-options">Salva categorie</button></div></div></section>' +
         '<section class="panel"><div class="panel-head"><h2>Copia di sicurezza e dati</h2></div><div class="panel-body"><p class="small muted">I dati del CRM sono salvati nel database condiviso. Scarica periodicamente una copia di sicurezza.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-action="export-json">Scarica copia di sicurezza</button><button class="btn" data-action="import-json">Ripristina da file</button><input id="import-file" type="file" accept="application/json,.json" style="display:none"></div><hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-danger" data-action="clear-demo">Rimuovi i dati di esempio</button><button class="btn btn-danger" data-action="reset-all">Ricomincia da zero</button></div></div></section>' +
         '<section class="panel"><div class="panel-head"><h2>Come funziona</h2></div><div class="panel-body small"><p>Il CRM utilizza un database condiviso Supabase e richiede una connessione internet. Le modifiche vengono sincronizzate con il database.</p><p>Ogni utente accede con il proprio account. I permessi sono applicati anche dal database.</p></div></section>' +
