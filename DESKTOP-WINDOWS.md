@@ -1,27 +1,28 @@
 # CRM Fondazione Ampioraggio — versione Windows
 
-Questa configurazione confeziona l'applicazione web esistente in un programma desktop Windows installabile.
+## Aggiornamenti dell'applicazione
+
+La versione desktop controlla la presenza di aggiornamenti all'avvio e poi ogni 6 ore. Se trova una nuova release ufficiale GitHub, mostra una finestra che permette di scaricarla. Al termine del download l'utente può riavviare subito oppure rimandare.
+
+Gli aggiornamenti vengono distribuiti tramite **GitHub Releases** del repository ufficiale `federicagrossi/crm-far`. Per pubblicare una nuova versione occorre:
+1. aggiornare il numero di versione in `package.json`;
+2. creare e inviare un tag Git corrispondente, nel formato `vX.Y.Z` (es. `v1.0.1`);
+3. attendere il completamento del workflow **Build CRM Windows** e verificare che la release contenga installer `.exe` e `latest.yml`.
+
+Il workflow sui normali aggiornamenti del branch `desktop-app` continua a produrre un artefatto di test; soltanto un tag versione crea una release destinata agli aggiornamenti automatici.
 
 ## Architettura
 
 - Interfaccia: cartella `app/` esistente.
 - Applicazione desktop: Electron (`desktop/main.cjs`).
-- Dati e autenticazione: Supabase, come nella versione web.
+- Aggiornamenti: `electron-updater` tramite GitHub Releases.
+- Dati e autenticazione: Supabase.
 - Installer: Windows x64, formato NSIS `.exe`.
-- I dati non vengono trasferiti nel file di installazione: restano nel database Supabase.
-
-## Creazione dell'installer
-
-Il workflow GitHub Actions **Build CRM Windows** si avvia quando cambiano i file dell'applicazione sul branch `desktop-app`, oppure manualmente dalla scheda Actions.
-
-Al termine, l'installer `.exe` è disponibile come artefatto scaricabile del workflow per 30 giorni.
+- I dati CRM restano nel database Supabase e non vengono sostituiti dall'aggiornamento del programma.
 
 ## Note importanti
 
-- La versione desktop richiede una connessione Internet per autenticazione e sincronizzazione Supabase.
-- Ogni computer mantiene la propria installazione, ma gli utenti accedono allo stesso database centrale.
-- Il programma non include una chiave Supabase service-role né credenziali personali.
-- L'installer iniziale non è firmato digitalmente: Windows può mostrare un avviso di SmartScreen. Non significa automaticamente che il file sia dannoso, ma va distribuito solo tramite il repository ufficiale della Fondazione e dopo i controlli.
-- Non è ancora implementato un aggiornamento automatico del programma.
-- Prima dell'utilizzo con dati reali sono necessari test funzionali su login, reset password, lettura/scrittura, allegati, esportazioni, backup e permessi.
-- Non disattivare l'hosting web esistente finché l'app desktop non è stata provata con esito positivo.
+- Il controllo aggiornamenti richiede una connessione Internet. Se GitHub non è raggiungibile, il CRM continua ad aprirsi normalmente.
+- Gli aggiornamenti non sono ancora firmati digitalmente: Windows può mostrare avvisi SmartScreen sull'installer.
+- Il repository è pubblico: non inserire mai chiavi service-role, password o dati reali nelle release o nel codice.
+- Prima di distribuire una release, verificare login, lettura/scrittura, permessi e sincronizzazione.
