@@ -877,7 +877,7 @@
   function selectHTML(field, value, source) {
     let opts;
     if (field.ref) opts = Store.refOptions(field.ref, field.refFilter);
-    else opts = Store.getOptions(field.options);
+    else opts = Array.isArray(field.options) ? field.options.map(v=>({v,l:v})) : Store.getOptions(field.options);
     return '<select name="' + esc(field.key) + '"' + (source ? ' data-ref-source="' + esc(source) + '"' : "") + ">" +
       '<option value="">—</option>' + opts.map((o) => '<option value="' + esc(o.v) + '"' + (String(value || "") === String(o.v) ? " selected" : "") + ">" + esc(o.l) + "</option>").join("") + "</select>";
   }
@@ -1068,16 +1068,23 @@
     if (!form) return;
     const type = form.dataset.type, id = form.dataset.id;
     const data = {};
+    data.customFields = {};
     Store.visibleFields(type).forEach(function (f) {
-      if (f.type === "checkbox") { const el = form.querySelector('[name="' + f.key + '"]'); data[f.key] = !!(el && el.checked); return; }
-      if (f.type === "multi-ref") { data[f.key] = Array.prototype.map.call(form.querySelectorAll('[data-multi="' + f.key + '"]:checked'), (x) => x.value); return; }
-      const el = form.querySelector('[name="' + f.key + '"]');
-      if (!el) return;
-      if (f.type === "file") { const fn = form.querySelector('[name="fileName"]'); if (fn) data.fileName = fn.value; return; }
-      if (f.type === "number" || f.type === "currency" || f.type === "percent") data[f.key] = el.value === "" ? 0 : Number(el.value);
-      else if (f.type === "select") data[f.key] = el.value === "" ? null : el.value;
-      else data[f.key] = el.value;
+      let value;
+      if (f.type === "checkbox") { const el = form.querySelector('[name="' + f.key + '"]'); value = !!(el && el.checked); }
+      else if (f.type === "multi-ref") value = Array.prototype.map.call(form.querySelectorAll('[data-multi="' + f.key + '"]:checked'), (x) => x.value);
+      else {
+        const el = form.querySelector('[name="' + f.key + '"]');
+        if (!el) return;
+        if (f.type === "file") { const fn = form.querySelector('[name="fileName"]'); if (fn) data.fileName = fn.value; return; }
+        if (f.type === "number" || f.type === "currency" || f.type === "percent") value = el.value === "" ? null : Number(el.value);
+        else if (f.type === "select") value = el.value === "" ? null : el.value;
+        else value = el.value;
+      }
+      data[f.key] = value;
+      if (f.custom) data.customFields[f.key] = value;
     });
+    if (!Object.keys(data.customFields).length) delete data.customFields;
     if (type === "users") {
       // Le password non si gestiscono dal CRM: gli utenti si gestiscono con inviti dal pannello Supabase
       delete data.password;
