@@ -811,7 +811,7 @@ FOR DELETE USING (public.is_direttore());
 -- I Collaboratori leggono esclusivamente la vista results_public,
 -- che espone solo colonne non sensibili.
 CREATE POLICY results_finance_read ON public.results
-FOR SELECT USING (public.can_finance() OR public.is_direttore());
+FOR SELECT USING (public.current_user_role() IN ('direttore', 'segreteria'));
 
 GRANT SELECT ON public.results_public TO authenticated;
 
