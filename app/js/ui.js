@@ -1176,7 +1176,7 @@
       '<span class="small muted">' + esc(bounds.label) + '</span></div></div>';
   }
   function assemblySection(title, intro, rows, headers) {
-    return '<details class="panel assembly-section"><summary class="panel-head assembly-summary"><span class="assembly-summary-copy"><strong>' + esc(title) + '</strong><span class="small muted">' + esc(intro) + '</span></span><span class="badge">' + rows.length + '</span></summary>' +
+    return '<details open class="panel assembly-section"><summary class="panel-head assembly-summary"><span class="assembly-summary-copy"><strong>' + esc(title) + '</strong><span class="small muted">' + esc(intro) + '</span></span><span class="badge">' + rows.length + '</span></summary>' +
       (rows.length ? reportTable(headers, rows) : '<div class="empty small">Nessuna scheda con data utile nel periodo selezionato.</div>') + '</details>';
   }
   function assemblySummaryData() {
@@ -1255,7 +1255,7 @@
       '<td><strong>' + r.score.totalScore + '%</strong></td>' +
       '<td>' + (r.score.unclassified.length ? '<span class="badge warn">' + r.score.unclassified.length + ' da verificare</span>' : '—') + '</td>' +
       '<td><a class="btn btn-small" href="' + hashPart(itemHref("members", r.member.id)) + '">Vedi attività</a></td></tr>').join("");
-    return '<details class="panel assembly-section engagement-report"><summary class="panel-head assembly-summary"><span class="assembly-summary-copy"><strong>Engagement dei soci · ' + year + '</strong><span class="small muted">Indicatore annuale: 50% partecipazione e 50% contributo. I record generici non classificati sono esclusi dal punteggio.</span></span><span class="badge">' + rows.length + ' soci</span></summary>' +
+    return '<details open class="panel assembly-section engagement-report"><summary class="panel-head assembly-summary"><span class="assembly-summary-copy"><strong>Engagement dei soci · ' + year + '</strong><span class="small muted">Indicatore annuale: 50% partecipazione e 50% contributo. I record generici non classificati sono esclusi dal punteggio.</span></span><span class="badge">' + rows.length + ' soci</span></summary>' +
       '<div class="panel-body engagement-tools"><div class="small muted">' + unclassifiedTotal + ' collegamenti da classificare in totale. Il dettaglio delle attività resta disponibile nel profilo di ciascun socio.</div>' +
       '<div class="engagement-controls"><label class="engagement-search"><span class="small">Cerca un socio</span><input type="search" id="engagement-member-search" placeholder="Digita nome o cognome…" autocomplete="off"></label><button type="button" class="btn btn-small" data-action="engagement-show-all">Mostra elenco completo</button><span class="small muted" id="engagement-result-count">' + rows.length + ' soci</span></div></div>' +
       (rows.length ? '<div class="table-wrap engagement-table-wrap" id="engagement-table-wrap" hidden><table class="table"><thead><tr><th>Socio</th><th>Partecipazione</th><th>Contributo</th><th>Engagement</th><th>Da classificare</th><th>Dettaglio</th></tr></thead><tbody>' + htmlRows + '</tbody></table></div>' : '<div class="empty small">Nessun socio registrato.</div>') + '</details>';
