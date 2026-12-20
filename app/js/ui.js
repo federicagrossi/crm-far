@@ -589,10 +589,10 @@
       if(amountPaid!==null&&amountDue!==null&&amountPaid>amountDue)errors.push("Versato superiore al dovuto");
       if(paymentStatus==="Pagata"&&amountDue===null)errors.push("Per una quota pagata occorre indicare l'importo dovuto");
       if(paymentStatus==="Pagata"&&amountDue!==null&&amountPaid===null)errors.push("Per una quota pagata occorre indicare l'importo versato");
+      // L'email può essere condivisa da soci distinti (es. associazioni o referenti).
+      // L'identità del contatto si determina per denominazione + tipo, mai per email da sola.
       const contactByName=contacts.find(c=>c.kind===kind&&String(c.name||"").trim().toLocaleLowerCase("it")===name.toLocaleLowerCase("it"));
-      const contactByEmail=email?contacts.find(c=>String(c.email||"").trim().toLowerCase()===email):null;
-      if(contactByEmail&&(!contactByName||contactByEmail.id!==contactByName.id))errors.push("Email già associata a un altro contatto: verifica prima di importare");
-      const matched=contactByName||(contactByEmail&&contactByEmail.kind===kind?contactByEmail:null);
+      const matched=contactByName;
       if(matched&&members.some(m=>m.contactId===matched.id))errors.push("Socio già presente nel CRM");
       const key=kind+"|"+name.toLocaleLowerCase("it");
       if(seen.has(key))errors.push("Nominativo ripetuto nel file");
