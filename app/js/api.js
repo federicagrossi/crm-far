@@ -34,6 +34,8 @@
   let currentUser = null;
   let currentProfile = null;
   let sharedLabels = {};
+  let customFieldDefinitions = [];
+  let customFieldValues = new Map();
   let passwordRecoveryMode = false;
   let authStateCallbacks = [];
   let isInitialized = false;
@@ -177,7 +179,14 @@ let lastSaveError = null;
     'doc_type': 'docType',
     'access_level': 'accessLevel',
     'tags_text': 'tagsText',
-    'file_data': 'fileData'
+    'file_data': 'fileData',
+    'entity_type': 'entityType',
+    'field_key': 'fieldKey',
+    'field_type': 'fieldType',
+    'full_width': 'fullWidth',
+    'sort_order': 'sortOrder',
+    'is_custom': 'isCustom',
+    'record_id': 'recordId'
   };
 
   const CAMEL_TO_SNAKE = Object.fromEntries(
@@ -363,21 +372,91 @@ let lastSaveError = null;
   }
 
   // Carica tutte le entità in cache locale (chiamato dopo init)
+  async function loadCustomFieldConfig() {
+    if (!supabase || !currentUser) { customFieldDefinitions = []; customFieldValues = new Map(); return; }
+    const [defs, vals] = await Promise.all([
+      supabase.from('custom_field_definitions').select('*').order('sort_order').order('created_at'),
+      supabase.from('custom_field_values').select('*').limit(20000)
+    ]);
+    if (defs.error) throw defs.error;
+    if (vals.error) throw vals.error;
+    customFieldDefinitions = (defs.data || []).map(toCamelCase);
+    customFieldValues = new Map();
+    (vals.data || []).forEach(row => {
+      const r = toCamelCase(row);
+      const key = r.entityType + ':' + r.recordId;
+      if (!customFieldValues.has(key)) customFieldValues.set(key, {});
+      customFieldValues.get(key)[r.fieldKey] = r.value;
+    });
+  }
+
+  async function saveCustomFieldValues(entity, recordId, values) {
+    const entries = Object.entries(values || {});
+    if (!entries.length) return;
+    const payload = entries.map(([fieldKey, value]) => ({ entity_type: entity, record_id: recordId, field_key: fieldKey, value: value === undefined ? null : value, updated_at: now() }));
+    const { error } = await supabase.from('custom_field_values').upsert(payload, { onConflict: 'entity_type,record_id,field_key' });
+    if (error) throw error;
+    const cacheKey = entity + ':' + recordId;
+    customFieldValues.set(cacheKey, Object.assign({}, customFieldValues.get(cacheKey) || {}, values || {}));
+  }
+
+  async function saveCustomFieldDefinition(definition) {
+    if (!canAdmin()) throw new Error('Solo l’amministrazione può gestire i campi.');
+    const payload = {
+      entity_type: definition.entityType, field_key: definition.fieldKey, label: definition.label,
+      field_type: definition.fieldType, options: definition.options || [], required: !!definition.required,
+      full_width: !!definition.fullWidth, sort_order: Number(definition.sortOrder) || 0,
+      is_custom: !!definition.isCustom, archived: !!definition.archived, updated_at: now()
+    };
+    const { data, error } = await supabase.from('custom_field_definitions')
+      .upsert(payload, { onConflict: 'entity_type,field_key' }).select().single();
+    if (error) throw error;
+    const saved = toCamelCase(data);
+    const idx = customFieldDefinitions.findIndex(x => x.entityType === saved.entityType && x.fieldKey === saved.fieldKey);
+    if (idx >= 0) customFieldDefinitions[idx] = saved; else customFieldDefinitions.push(saved);
+    return saved;
+  }
+
+  async function removeCustomFieldDefinition(entityType, fieldKey) {
+    if (!canAdmin()) throw new Error('Solo l’amministrazione può gestire i campi.');
+    let def = customFieldDefinitions.find(x => x.entityType === entityType && x.fieldKey === fieldKey);
+    if (!def) {
+      const base = (window.SCHEMA?.[entityType]?.fields || []).find(x => x.key === fieldKey);
+      if (!base) throw new Error('Campo non trovato.');
+      def = { entityType, fieldKey, label: base.label, fieldType: base.type, options: [], required: !!base.required, fullWidth: !!base.full, sortOrder: 0, isCustom: false, archived: false };
+    }
+    if (def.isCustom) {
+      const { error: valuesError } = await supabase.from('custom_field_values').delete().eq('entity_type', entityType).eq('field_key', fieldKey);
+      if (valuesError) throw valuesError;
+      const { error } = await supabase.from('custom_field_definitions').delete().eq('entity_type', entityType).eq('field_key', fieldKey);
+      if (error) throw error;
+      customFieldDefinitions = customFieldDefinitions.filter(x => !(x.entityType === entityType && x.fieldKey === fieldKey));
+      for (const [cacheKey, values] of customFieldValues.entries()) if (cacheKey.startsWith(entityType + ':')) { delete values[fieldKey]; if (!Object.keys(values).length) customFieldValues.delete(cacheKey); }
+      (localCache.get(entityType) || []).forEach(record => { if (record.customFields) delete record.customFields[fieldKey]; delete record[fieldKey]; });
+    } else {
+      await saveCustomFieldDefinition(Object.assign({}, def, { archived: true }));
+    }
+    return true;
+  }
+
+  async function countCustomFieldValues(entityType, fieldKey) {
+    const { count, error } = await supabase.from('custom_field_values').select('*', { count: 'exact', head: true }).eq('entity_type', entityType).eq('field_key', fieldKey);
+    if (error) throw error;
+    return count || 0;
+  }
+
   async function preloadAllEntities() {
     if (preloadPromise) return preloadPromise;
-    
     preloadPromise = (async () => {
       try {
         console.log('[API] Preload dati in cache locale...');
-        for (const entity of ENTITIES) {
-          await refreshEntityCache(entity);
-        }
+        await loadCustomFieldConfig();
+        for (const entity of ENTITIES) await refreshEntityCache(entity);
         console.log('[API] Preload completato. Cache:', Array.from(localCache.keys()));
       } catch (err) {
         console.warn('[API] Preload parziale:', err.message);
       }
     })();
-    
     return preloadPromise;
   }
 
@@ -398,7 +477,12 @@ let lastSaveError = null;
       if (error) throw error;
       
       // Converte snake_case (DB) -> camelCase (JS)
-      const records = (data || []).map(toCamelCase);
+      const records = (data || []).map(row => {
+        const record = toCamelCase(row);
+        const values = customFieldValues.get(entity + ':' + record.id);
+        if (values) { record.customFields = Object.assign({}, values); Object.assign(record, values); }
+        return record;
+      });
       // Reticolo di identità: gli utenti restano nella tabella profiles ma
       // l'interfaccia li chiama 'users' (con i campi vuoti di passwordHash)
       if (entity === 'users') {
@@ -675,7 +759,10 @@ let lastSaveError = null;
     await init();
     
     // Converte camelCase (JS) -> snake_case (DB)
-    const snakeRecord = normalizeRecord(entity, record);
+    const customValues = Object.assign({}, record.customFields || {});
+    const baseRecord = Object.assign({}, record); delete baseRecord.customFields;
+    customFieldDefinitions.filter(d=>d.entityType===entity && d.isCustom).forEach(d=>delete baseRecord[d.fieldKey]);
+    const snakeRecord = normalizeRecord(entity, baseRecord);
     
     const payload = {
       ...snakeRecord,
@@ -691,10 +778,7 @@ let lastSaveError = null;
 
     // Converte risposta snake_case -> camelCase per cache
     const camelData = toCamelCase(data);
-    if (entity === 'documents' && current.storagePath && changes.storagePath && current.storagePath !== changes.storagePath) {
-      const { error: oldFileError } = await supabase.storage.from('crm-documents').remove([current.storagePath]);
-      if (oldFileError) console.warn('[API] Vecchio allegato da ripulire:', oldFileError.message);
-    }
+    if (Object.keys(customValues).length) { await saveCustomFieldValues(entity, camelData.id, customValues); camelData.customFields = customValues; Object.assign(camelData, customValues); }
     
     // Aggiorna cache immediatamente
     const cache = getEntityCache(entity);
@@ -712,7 +796,10 @@ let lastSaveError = null;
     if (!current) throw new Error(`${entity} ${id} non trovato`);
     
     // Converte camelCase -> snake_case
-    const snakeChanges = normalizeRecord(entity, changes);
+    const customValues = Object.assign({}, changes.customFields || {});
+    const baseChanges = Object.assign({}, changes); delete baseChanges.customFields;
+    customFieldDefinitions.filter(d=>d.entityType===entity && d.isCustom).forEach(d=>delete baseChanges[d.fieldKey]);
+    const snakeChanges = normalizeRecord(entity, baseChanges);
     
     const payload = {
       ...snakeChanges,
@@ -738,7 +825,12 @@ let lastSaveError = null;
 
     // Converte risposta
     const camelData = toCamelCase(data);
-    
+    if (entity === 'documents' && current.storagePath && changes.storagePath && current.storagePath !== changes.storagePath) {
+      const { error: oldFileError } = await supabase.storage.from('crm-documents').remove([current.storagePath]);
+      if (oldFileError) console.warn('[API] Vecchio allegato da ripulire:', oldFileError.message);
+    }
+    if (Object.keys(customValues).length) { await saveCustomFieldValues(entity, id, customValues); camelData.customFields = Object.assign({}, current.customFields || {}, customValues); Object.assign(camelData, customValues); }
+
     // Aggiorna cache
     const cache = getEntityCache(entity);
     const idx = cache.findIndex(r => r.id === id);
@@ -1056,8 +1148,8 @@ let lastSaveError = null;
     canSee: (type) => { if (type === 'users' || type === 'audit' || type === 'settings') return canAdmin(); return !!currentUser ? ENTITIES.includes(type) : false; },
     canViewField: (field) => !(field?.sensitive && !canFinance()) && !(field?.key === 'passwordHash'),
     visibleFields: (type) => {
-      const s = window.SCHEMA?.[type];
-      return s ? s.fields.filter(f => Store.canViewField(f)) : [];
+      const fields = Store.getFields ? Store.getFields(type) : (window.SCHEMA?.[type]?.fields || []);
+      return fields.filter(f => Store.canViewField(f));
     },
     
     // CRUD SINCRONO (lettura) / ASINCRONO (scrittura)
@@ -1106,6 +1198,25 @@ let lastSaveError = null;
     },
     setOptions: (key, arr) => { /* compatibilità legacy */ },
     getSharedLabels: () => Object.assign({}, sharedLabels),
+    getFields: (type) => {
+      const base = (window.SCHEMA?.[type]?.fields || []).map(f => Object.assign({}, f));
+      const defs = customFieldDefinitions.filter(d => d.entityType === type);
+      const merged = base.map(f => {
+        const d = defs.find(x => x.fieldKey === f.key);
+        if (!d) return f;
+        if (d.archived) return null;
+        return Object.assign({}, f, { label: d.label || f.label, required: !!d.required, full: !!d.fullWidth, options: d.options?.length ? d.options : f.options, _managed: true, _systemField: true });
+      }).filter(Boolean);
+      defs.filter(d => d.isCustom && !d.archived).forEach(d => merged.push({
+        key: d.fieldKey, label: d.label, type: d.fieldType, options: d.options || [], required: !!d.required,
+        full: !!d.fullWidth, custom: true, _managed: true
+      }));
+      return merged;
+    },
+    getFieldDefinitions: (type) => customFieldDefinitions.filter(d => d.entityType === type).map(d => Object.assign({}, d)),
+    saveFieldDefinition: saveCustomFieldDefinition,
+    removeFieldDefinition: removeCustomFieldDefinition,
+    countFieldValues: countCustomFieldValues,
     saveSharedLabels: async (labels) => {
       if (!canAdmin()) throw new Error('Solo la Direzione può modificare le nomenclature condivise.');
       const clean = labels && typeof labels === 'object' && !Array.isArray(labels) ? labels : {};
