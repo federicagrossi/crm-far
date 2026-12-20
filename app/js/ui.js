@@ -49,9 +49,9 @@
     if (!v) return '<span class="muted">—</span>';
     const s = String(v);
     let cls = "grey";
-    if (/Attivo|Finanziata|In corso|Concluso|Conclusa|Presentata|Documentato|Sì/.test(s)) cls = "ok";
+    if (/Attivo|Finanziata|In corso|Concluso|Conclusa|Presentata|Documentato|Sì|Pagata/.test(s)) cls = "ok";
     else if (/Non rinnovato|Cessato|Scaduta|Da verificare|Sospeso|Archiviata/.test(s)) cls = "bad";
-    else if (/valutazione|preparazione|Ricostruito|Nuova|Di interesse|In avvio/.test(s)) cls = "warn";
+    else if (/valutazione|preparazione|Ricostruito|Nuova|Di interesse|In avvio|In attesa|Parzialmente pagata/.test(s)) cls = "warn";
     return '<span class="badge ' + cls + '">' + esc(s) + "</span>";
   }
   function badgeCount(n, alert) { return n ? '<span class="badge ' + (alert ? "bad" : "") + '">' + n + "</span>" : ""; }
@@ -195,7 +195,7 @@
     (Store.canFinance() ? Store.list("payments") : []).forEach((p) => {
       const d = Store.daysUntil(p.dueDate);
       const bal = (Number(p.amountDue) || 0) - (Number(p.amountPaid) || 0);
-      if (d !== null && bal > 0.001) rows.push({
+      if (["In attesa", "Parzialmente pagata"].includes(p.paymentStatus) && d !== null && bal > 0.001) rows.push({
         date: p.dueDate, days: d, kind: "Quota",
         label: Store.labelFor("members", p.memberId) + " — " + String(p.year || "") + " " + (p.type || ""),
         detail: "Da versare " + Store.fmtMoney(bal), href: itemHref("payments", p.id)
@@ -471,6 +471,129 @@
     document.getElementById("modal-root").innerHTML='<div class="modal-backdrop" data-action="close-modal"><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h2>Controllo importazione contatti</h2><button class="x" data-action="close-modal">×</button></div><div class="modal-body"><p>Righe lette: <strong>'+items.length+'</strong> · Importabili: <strong>'+valid.length+'</strong> · Da correggere o ignorare: <strong>'+invalid+'</strong>.</p><p class="small muted">I possibili duplicati non verranno importati. Anteprima delle prime 12 righe.</p><div class="table-wrap"><table class="table"><thead><tr><th>Riga</th><th>Tipo</th><th>Nome</th><th>Email</th><th>Esito</th></tr></thead><tbody>'+body+'</tbody></table></div>'+(items.length>12?'<p class="small muted">Altre '+(items.length-12)+' righe non mostrate nell’anteprima.</p>':'')+'<p class="small">L’importazione crea solo contatti: non crea soci, quote, pagamenti o ricevute.</p></div><div class="modal-foot"><button class="btn" data-action="close-modal">Annulla</button><button class="btn btn-primary" data-action="confirm-contact-import" '+(!valid.length?'disabled':'')+'>Importa '+valid.length+' contatti</button></div></div></div>';
   }
 
+
+  // Importazione soci e quote da CSV: crea contatto, posizione associativa e quota in un'unica operazione server-side.
+  let pendingMemberImport = null;
+  const MEMBER_IMPORT_HEADERS = ["denominazione","email","tipo_contatto","tipologia_socio","data_adesione","stato_associativo","anno_competenza","tipo_quota","importo_dovuto","importo_versato","scadenza","data_versamento","stato_pagamento","ricevuta","attendibilita","note_socio","note_quota","riga_origine"];
+  function memberImportTemplate() {
+    const rows = [
+      MEMBER_IMPORT_HEADERS,
+      ["Esempio Organizzazione","segreteria@example.it","Organizzazione","Organizzazione socia","","Attivo","2026","Ordinaria","500","500","","","Pagata","Ricevuta inviata","Ricostruito","Esempio: adesione da completare","","2"],
+      ["Esempio Persona","","Persona","Socio ordinario","","Attivo","","Ordinaria","250","0","","","In attesa","","Da verificare","Data di adesione da verificare","Scadenza e anno non disponibili","3"]
+    ];
+    const csv = "\uFEFF" + rows.map(row => row.map(v => '"' + String(v).replace(/"/g,'""') + '"').join(";")).join("\r\n");
+    downloadText("modello_importazione_soci_quote.csv", csv, "text/csv;charset=utf-8");
+  }
+  function parseMemberCSV(text) {
+    const src=String(text).replace(/^\uFEFF/,"");
+    const sample=src.split(/\r?\n/).find(x=>x.trim())||"";
+    const delimiter=(sample.match(/;/g)||[]).length >= (sample.match(/,/g)||[]).length ? ";" : ",";
+    const out=[]; let row=[],cell="",quoted=false;
+    for(let i=0;i<src.length;i++){
+      const ch=src[i];
+      if(ch==='"'){if(quoted&&src[i+1]==='"'){cell+='"';i++;}else quoted=!quoted;}
+      else if(ch===delimiter&&!quoted){row.push(cell.trim());cell="";}
+      else if((ch==="\n"||ch==="\r")&&!quoted){if(ch==="\r"&&src[i+1]==="\n")i++;row.push(cell.trim());if(row.some(x=>x!==""))out.push(row);row=[];cell="";}
+      else cell+=ch;
+    }
+    row.push(cell.trim());if(row.some(x=>x!==""))out.push(row);
+    if(out.length<2)throw new Error("Il file deve contenere intestazioni e almeno una riga di dati.");
+    const norm=s=>String(s||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[\s-]+/g,"_");
+    const aliases={
+      denominazione:"name",nome:"name",nominativo:"name",socio:"name",name:"name",
+      email:"email",e_mail:"email",tipo_contatto:"kind",kind:"kind",tipo:"kind",
+      tipologia_socio:"memberType",member_type:"memberType",membertype:"memberType",
+      data_adesione:"joinDate",join_date:"joinDate",stato_associativo:"memberStatus",member_status:"memberStatus",status:"memberStatus",
+      anno_competenza:"year",anno:"year",year:"year",tipo_quota:"paymentType",quote_type:"paymentType",payment_type:"paymentType",
+      importo_dovuto:"amountDue",amount_due:"amountDue",importo_versato:"amountPaid",amount_paid:"amountPaid",
+      scadenza:"dueDate",due_date:"dueDate",data_versamento:"paidDate",paid_date:"paidDate",
+      stato_pagamento:"paymentStatus",payment_status:"paymentStatus",ricevuta:"receipt",
+      attendibilita:"certainty",certainty:"certainty",note_socio:"memberNotes",member_notes:"memberNotes",
+      note_quota:"paymentNotes",payment_notes:"paymentNotes",riga_origine:"sourceRow",source_row:"sourceRow"
+    };
+    const header=out[0].map(h=>aliases[norm(h)]||null);
+    if(!header.includes("name")||!header.includes("kind"))throw new Error("Mancano le colonne obbligatorie 'denominazione' e 'tipo_contatto'. Scarica il modello e mantieni queste intestazioni.");
+    return out.slice(1).map((cells,i)=>{const r={_row:i+2};header.forEach((key,j)=>{if(key)r[key]=cells[j]||"";});return r;});
+  }
+  function parseImportDate(value) {
+    const s=String(value||"").trim(); if(!s)return "";
+    let m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if(m){const iso=m[1]+"-"+String(m[2]).padStart(2,"0")+"-"+String(m[3]).padStart(2,"0");const d=new Date(iso+"T00:00:00");return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===iso?iso:null;}
+    m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+    if(m){const iso=m[3]+"-"+String(m[2]).padStart(2,"0")+"-"+String(m[1]).padStart(2,"0");const d=new Date(iso+"T00:00:00");return d.toISOString().slice(0,10)===iso?iso:null;}
+    return null;
+  }
+  function parseImportMoney(value) {
+    const s=String(value===undefined||value===null?"":value).trim().replace(/[€\s]/g,"");
+    if(!s)return null;
+    let n=s;
+    if(n.includes(",")&&n.includes("."))n=n.replace(/\./g,"").replace(",",".");
+    else if(n.includes(","))n=n.replace(",",".");
+    const parsed=Number(n);
+    return Number.isFinite(parsed)&&parsed>=0?Math.round(parsed*100)/100:null;
+  }
+  function prepareMemberImport(rows) {
+    const contacts=Store.list("contacts"), members=Store.list("members"), seen=new Set();
+    const memberTypes=["Socio ordinario","Socio sostenitore","Socio straordinario","Socio onorario","Organizzazione socia","Altro"];
+    const memberStatuses=["Attivo","Non rinnovato","Cessato","Da verificare"];
+    const paymentTypes=["Ordinaria","Straordinaria","Pluriennale"];
+    const paymentStatuses=["Da verificare","In attesa","Parzialmente pagata","Pagata","Non dovuta"];
+    const certainties=["Documentato","Ricostruito","Da verificare"];
+    return rows.map(r=>{
+      const kind=normalizeContactKind(r.kind), name=String(r.name||"").trim(), email=String(r.email||"").trim().toLowerCase();
+      const memberType=String(r.memberType||"Socio ordinario").trim(), memberStatus=String(r.memberStatus||"Attivo").trim();
+      const paymentType=String(r.paymentType||"Ordinaria").trim(), paymentStatus=String(r.paymentStatus||"Da verificare").trim();
+      const certainty=String(r.certainty||"Da verificare").trim();
+      const joinDate=parseImportDate(r.joinDate), dueDate=parseImportDate(r.dueDate), paidDate=parseImportDate(r.paidDate);
+      const amountDue=parseImportMoney(r.amountDue), amountPaid=parseImportMoney(r.amountPaid);
+      const errors=[];
+      if(!kind)errors.push("Tipo contatto non valido");
+      if(!name)errors.push("Denominazione obbligatoria");
+      if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))errors.push("Email non valida");
+      if(r.joinDate&&!joinDate)errors.push("Data adesione non valida");
+      if(r.dueDate&&!dueDate)errors.push("Scadenza non valida");
+      if(r.paidDate&&!paidDate)errors.push("Data versamento non valida");
+      if(r.amountDue&&!String(r.amountDue).trim().match(/^\s*[-\d.,\s€]+\s*$/))errors.push("Importo dovuto non valido");
+      if(r.amountDue&&amountDue===null)errors.push("Importo dovuto non valido o negativo");
+      if(r.amountPaid&&amountPaid===null)errors.push("Importo versato non valido o negativo");
+      if(!memberTypes.includes(memberType))errors.push("Tipologia socio non riconosciuta");
+      if(!memberStatuses.includes(memberStatus))errors.push("Stato associativo non riconosciuto");
+      if(!paymentTypes.includes(paymentType))errors.push("Tipo quota non riconosciuto");
+      if(!paymentStatuses.includes(paymentStatus))errors.push("Stato pagamento non riconosciuto");
+      if(!certainties.includes(certainty))errors.push("Attendibilità non riconosciuta");
+      let year=null;
+      if(String(r.year||"").trim()){
+        const n=Number(String(r.year).trim());
+        if(!Number.isInteger(n)||n<1900||n>2200)errors.push("Anno di competenza non valido");else year=n;
+      } else if(dueDate) year=Number(dueDate.slice(0,4));
+      if(amountPaid!==null&&amountDue!==null&&amountPaid>amountDue)errors.push("Versato superiore al dovuto");
+      if(paymentStatus==="Pagata"&&amountDue===null)errors.push("Per una quota pagata occorre indicare l'importo dovuto");
+      if(paymentStatus==="Pagata"&&amountDue!==null&&amountPaid===null)errors.push("Per una quota pagata occorre indicare l'importo versato");
+      const contactByName=contacts.find(c=>c.kind===kind&&String(c.name||"").trim().toLocaleLowerCase("it")===name.toLocaleLowerCase("it"));
+      const contactByEmail=email?contacts.find(c=>String(c.email||"").trim().toLowerCase()===email):null;
+      if(contactByEmail&&(!contactByName||contactByEmail.id!==contactByName.id))errors.push("Email già associata a un altro contatto: verifica prima di importare");
+      const matched=contactByName||(contactByEmail&&contactByEmail.kind===kind?contactByEmail:null);
+      if(matched&&members.some(m=>m.contactId===matched.id))errors.push("Socio già presente nel CRM");
+      const key=kind+"|"+name.toLocaleLowerCase("it");
+      if(seen.has(key))errors.push("Nominativo ripetuto nel file");
+      if(kind&&name)seen.add(key);
+      const sourceRow=Number(r.sourceRow)||Number(r._row);
+      return {
+        row:r._row,sourceRow,kind,name,email,memberType,joinDate:joinDate||null,memberStatus,
+        certainty,memberNotes:String(r.memberNotes||"").trim()||null,
+        year,paymentType,amountDue,amountPaid:amountPaid===null?0:amountPaid,dueDate:dueDate||null,paidDate:paidDate||null,
+        paymentStatus,receipt:String(r.receipt||"").trim()||null,paymentNotes:String(r.paymentNotes||"").trim()||null,
+        errors
+      };
+    });
+  }
+  function showMemberImportPreview(items) {
+    pendingMemberImport=items;
+    const valid=items.filter(x=>!x.errors.length), invalid=items.length-valid.length;
+    const body=items.slice(0,15).map(x=>'<tr><td>'+x.row+'</td><td>'+esc(x.kind||"—")+'</td><td>'+esc(x.name||"—")+'</td><td>'+esc(x.amountDue===null?"Da verificare":Store.fmtMoney(x.amountDue))+'</td><td>'+esc(x.paymentStatus)+'</td><td>'+(x.errors.length?'<span class="badge bad">'+esc(x.errors.join("; "))+'</span>':'<span class="badge ok">Pronto</span>')+'</td></tr>').join("");
+    document.getElementById("modal-root").innerHTML='<div class="modal-backdrop" data-action="close-modal"><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h2>Controllo importazione soci e quote</h2><button class="x" data-action="close-modal">×</button></div><div class="modal-body"><p>Righe lette: <strong>'+items.length+'</strong> · Soci importabili: <strong>'+valid.length+'</strong> · Da correggere o ignorare: <strong>'+invalid+'</strong>.</p><p class="small muted">Anteprima delle prime 15 righe. Le schede già presenti e i duplicati non vengono sovrascritti.</p><div class="table-wrap"><table class="table"><thead><tr><th>Riga</th><th>Tipo</th><th>Socio</th><th>Dovuto</th><th>Stato pagamento</th><th>Esito</th></tr></thead><tbody>'+body+'</tbody></table></div>'+(items.length>15?'<p class="small muted">Altre '+(items.length-15)+' righe controllate ma non mostrate.</p>':'')+'<p class="small">L’importazione crea, per ogni riga valida, il contatto se manca, la scheda socio e una registrazione quota. Le date o gli importi mancanti restano vuoti; lo stato “Da verificare” non viene trattato come mancato pagamento. I record esistenti non vengono modificati.</p><p class="small">Conferma unica: il database salva tutto il lotto oppure non salva nulla in caso di errore.</p></div><div class="modal-foot"><button class="btn" data-action="close-modal">Annulla</button><button class="btn btn-primary" data-action="confirm-member-import" '+(!valid.length?'disabled':'')+'>Importa '+valid.length+' soci e quote</button></div></div></div>';
+  }
+
   function renderList(type) {
     const s = S[type];
     if (!s) { setView(pageHead("Sezione non trovata")); return; }
@@ -480,6 +603,7 @@
     const canNew = type === "users" ? Store.canAdmin() : Store.canEdit();
     const actions = (canNew ? '<button class="btn btn-primary" data-action="new" data-type="' + esc(type) + '">+ Nuovo/a</button>' : "") +
       (type === "contacts" && canNew ? '<button class="btn" data-action="contact-import-template">Scarica modello CSV per Excel</button><button class="btn" data-action="contact-import-open">Importa contatti</button><input id="contact-import-file" type="file" accept=".csv,text/csv" hidden>' : "") +
+      (type === "members" && canNew && Store.canFinance() ? '<button class="btn" data-action="member-import-template">Scarica modello soci e quote</button><button class="btn" data-action="member-import-open">Importa soci e quote</button><input id="member-import-file" type="file" accept=".csv,text/csv" hidden>' : "") +
       '<button class="btn" data-action="export-type" data-type="' + esc(type) + '">Esporta Excel (CSV)</button>';
 
     let table;
@@ -544,11 +668,11 @@
       const q = Store.quoteStatus(id);
       extra += '<section class="panel"><div class="panel-head"><h2>Regolarità amministrativa</h2><div class="head-actions">' +
         '<button class="btn btn-small" data-action="quote-new" data-id="' + esc(id) + '">+ Registra versamento</button></div></div>' +
-        (q.rows.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>Anno</th><th>Tipo</th><th>Dovuto</th><th>Versato</th><th>Scadenza</th><th>Ricevuta</th></tr></thead><tbody>' +
-          q.rows.map((p) => '<tr><td>' + esc(p.year) + '</td><td>' + esc(p.type || "") + '</td><td class="mono">' + Store.fmtMoney(p.amountDue) + '</td><td class="mono">' + Store.fmtMoney(p.amountPaid) +
-            '</td><td>' + Store.fmtDate(p.dueDate) + " " + (Store.daysUntil(p.dueDate) !== null && Store.daysUntil(p.dueDate) < 0 && p.amountPaid < p.amountDue ? '<span class="badge bad">in ritardo</span>' : "") +
+        (q.rows.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>Anno</th><th>Tipo</th><th>Stato</th><th>Dovuto</th><th>Versato</th><th>Scadenza</th><th>Ricevuta</th></tr></thead><tbody>' +
+          q.rows.map((p) => '<tr><td>' + esc(p.year || "—") + '</td><td>' + esc(p.type || "") + '</td><td>' + statusBadge(p.paymentStatus || "Da verificare") + '</td><td class="mono">' + (p.amountDue===null||p.amountDue===undefined?"Da verificare":Store.fmtMoney(p.amountDue)) + '</td><td class="mono">' + Store.fmtMoney(p.amountPaid) +
+            '</td><td>' + Store.fmtDate(p.dueDate) + " " + (["In attesa","Parzialmente pagata"].includes(p.paymentStatus) && Store.daysUntil(p.dueDate) !== null && Store.daysUntil(p.dueDate) < 0 && p.amountPaid < p.amountDue ? '<span class="badge bad">in ritardo</span>' : "") +
             '</td><td><a href="' + hashPart(itemHref("payments", p.id)) + '">' + esc(p.receipt || "dettaglio") + "</a></td></tr>").join("") +
-          '</tbody></table></div><div class="panel-body small">Saldo complessivo: <strong>' + Store.fmtMoney(q.balance) + "</strong> · rate aperte: " + q.open.length + "</div>"
+          '</tbody></table></div><div class="panel-body small">Saldo verificato: <strong>' + Store.fmtMoney(q.balance) + "</strong> · da verificare: " + Store.fmtMoney(q.unknown) + " · rate aperte: " + q.open.length + "</div>"
           : '<div class="empty small">Nessuna quota registrata per questo socio.</div>') + "</section>";
     }
 
@@ -1158,11 +1282,11 @@
       id: "soci", title: "Situazione associativa", intro: "Stato dei soci e regolarità delle quote.",
       build: function () {
         return {
-          headers: ["Socio", "Tipologia", "Adesione", "Stato", "Deleghe/incarichi", "Dovuto (€)", "Versato (€)", "Saldo (€)", "Da verificare"],
+          headers: ["Socio", "Tipologia", "Adesione", "Stato", "Deleghe/incarichi", "Dovuto complessivo (€)", "Versato verificato (€)", "Saldo verificato (€)", "Quote da verificare (€)", "Attendibilità"],
           rows: Store.list("members").map((m) => {
             const q = Store.quoteStatus(m.id);
             return [Store.labelFor("contacts", m.contactId), m.memberType || "", Store.fmtDate(m.joinDate), m.status || "", m.internalRole || "",
-              Store.fmtNum(q.due), Store.fmtNum(q.paid), Store.fmtNum(q.balance), m.certainty || ""];
+              Store.fmtNum(q.due), Store.fmtNum(q.paid), Store.fmtNum(q.balance), Store.fmtNum(q.unknown), m.certainty || ""];
           })
         };
       }
@@ -1171,10 +1295,10 @@
       id: "quote", title: "Quote, scadenze e pagamenti", intro: "Una riga per ogni versamento, compresi quelli parziali.",
       build: function () {
         return {
-          headers: ["Socio", "Anno", "Tipo", "Scadenza", "Dovuto (€)", "Versato (€)", "Saldo (€)", "Data versamento", "Ricevuta", "Note"],
-          rows: Store.list("payments").map((p) => [Store.labelFor("members", p.memberId), p.year || "", p.type || "", Store.fmtDate(p.dueDate),
-            Store.fmtNum(p.amountDue), Store.fmtNum(p.amountPaid), Store.fmtNum((Number(p.amountDue) || 0) - (Number(p.amountPaid) || 0)),
-            Store.fmtDate(p.paidDate), p.receipt || "", p.notes || ""]).sort((a, b) => String(a[3]).localeCompare(String(b[3])))
+          headers: ["Socio", "Anno", "Tipo", "Stato pagamento", "Scadenza", "Dovuto (€)", "Versato (€)", "Saldo verificato (€)", "Data versamento", "Ricevuta", "Note"],
+          rows: Store.list("payments").map((p) => [Store.labelFor("members", p.memberId), p.year || "", p.type || "", p.paymentStatus || "Da verificare", Store.fmtDate(p.dueDate),
+            p.amountDue===null||p.amountDue===undefined?"Da verificare":Store.fmtNum(p.amountDue), Store.fmtNum(p.amountPaid), p.paymentStatus==="Da verificare"?"Da verificare":Store.fmtNum((Number(p.amountDue) || 0) - (Number(p.amountPaid) || 0)),
+            Store.fmtDate(p.paidDate), p.receipt || "", p.notes || ""]).sort((a, b) => String(a[4]).localeCompare(String(b[4])))
         };
       }
     },
@@ -1388,7 +1512,7 @@
           '<textarea id="settings-member-types" rows="7">' + esc(mt) + "</textarea>" +
           '<div style="margin-top:10px"><button class="btn btn-primary" data-action="save-options">Salva categorie</button></div></div></section>' +
         '<section class="panel"><div class="panel-head"><h2>Copia di sicurezza e dati</h2></div><div class="panel-body">' +
-          '<p class="small muted">I dati sono salvati in questo browser sul computer. Esporta spesso una copia di sicurezza: se cancelli i dati del browser, la copia ti permette di ripristinarli.</p>' +
+          '<p class="small muted">I dati del CRM sono salvati nel database condiviso della Fondazione. Scarica periodicamente una copia di sicurezza e conservala in un luogo protetto.</p>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
             '<button class="btn" data-action="export-json">Scarica copia di sicurezza</button>' +
             '<button class="btn" data-action="import-json">Ripristina da file</button>' +
@@ -1399,8 +1523,8 @@
             '<button class="btn btn-danger" data-action="reset-all"> Ricomincia da zero</button>' +
           "</div></div></section>" +
         '<section class="panel"><div class="panel-head"><h2>Come funziona</h2></div><div class="panel-body small">' +
-          '<p>Questa è una versione locale, senza server: apre direttamente nel browser e non richiede installazioni. Funziona su computer e tablet.</p>' +
-          '<p>Gli accessi e le password proteggono l’uso quotidiano sullo stesso computer. Per accessi da più postazioni o da remoto serve un server con database e autenticazione: quella è la naturale evoluzione del progetto.</p>' +
+          '<p>Il CRM utilizza un database condiviso Supabase e richiede una connessione internet. Le modifiche vengono sincronizzate con il database.</p>' +
+          '<p>Ogni utente accede con il proprio account. I permessi sono applicati anche dal database: Direzione e Segreteria possono gestire i dati; i collaboratori hanno accessi limitati.</p>' +
           '<p>Le informazioni economiche sono visibili solo a Direzione e Segreteria; i collaboratori vedono le schede senza importi.</p>' +
           "</div></section>" +
       "</div>");
@@ -1550,6 +1674,28 @@
       }
       case "confirm-yes": { const cb = pendingConfirm; closeModal(); if (cb) cb(); break; }
       case "contact-import-template": contactImportTemplate(); break;
+      case "member-import-template": memberImportTemplate(); break;
+      case "member-import-open": { const input=document.getElementById("member-import-file"); if(input)input.click(); break; }
+      case "confirm-member-import": {
+        const rows=(pendingMemberImport||[]).filter(x=>!x.errors.length);
+        if(!rows.length){toast("Non ci sono soci validi da importare.","err");break;}
+        el.disabled=true; el.textContent="Importazione in corso…";
+        (async function(){
+          const payload=rows.map(x=>({
+            source_row:x.sourceRow, name:x.name, email:x.email||null, contact_kind:x.kind,
+            member_type:x.memberType, join_date:x.joinDate, member_status:x.memberStatus, certainty:x.certainty, member_notes:x.memberNotes,
+            year:x.year, payment_type:x.paymentType, amount_due:x.amountDue, amount_paid:x.amountPaid,
+            due_date:x.dueDate, paid_date:x.paidDate, payment_status:x.paymentStatus, receipt:x.receipt, payment_notes:x.paymentNotes
+          }));
+          const result=await Api.rpc("import_members_batch",{p_rows:payload});
+          await Promise.all(["contacts","members","payments"].map(type=>Api.refreshEntityCache(type)));
+          pendingMemberImport=null; closeModal(); render();
+          const msg="Importati "+(result.members_created||0)+" soci, "+(result.contacts_created||0)+" nuovi contatti e "+(result.payments_created||0)+" quote.";
+          toast(msg,"ok");
+          if(result.skipped&&result.skipped.length)alert("Alcune righe sono state ignorate:\n"+result.skipped.slice(0,15).map(x=>"Riga "+x.source_row+": "+x.name+" — "+x.reason).join("\n"));
+        })().catch(err=>{el.disabled=false;el.textContent="Riprova importazione";toast("Importazione non completata: "+(err.message||err),"err");});
+        break;
+      }
       case "contact-import-open": { const input=document.getElementById("contact-import-file"); if(input)input.click(); break; }
       case "confirm-contact-import": {
         const rows=(pendingContactImport||[]).filter(x=>!x.errors.length);
@@ -1688,6 +1834,18 @@
       return;
     }
     if (t.matches && t.tagName === "SELECT" && document.querySelector('#entity-form select[data-ref-source="' + t.name + '"]')) refreshDynamicSelects();
+    if (t.id === "member-import-file" && t.files && t.files[0]) {
+      const file=t.files[0];
+      if(file.size>5000000){toast("Il file supera il limite di 5 MB.","err");t.value="";return;}
+      const reader=new FileReader();
+      reader.onload=function(){
+        try { const parsed=parseMemberCSV(String(reader.result||"")); showMemberImportPreview(prepareMemberImport(parsed)); }
+        catch(err){toast("Impossibile leggere il CSV: "+err.message,"err");}
+        t.value="";
+      };
+      reader.readAsText(file,"UTF-8");
+      return;
+    }
     if (t.id === "contact-import-file" && t.files && t.files[0]) {
       const file=t.files[0];
       if(file.size>5000000){toast("Il file supera il limite di 5 MB.","err");t.value="";return;}

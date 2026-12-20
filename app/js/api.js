@@ -91,6 +91,7 @@ let lastSaveError = null;
     'paid_date': 'paidDate',
     'amount_due': 'amountDue',
     'amount_paid': 'amountPaid',
+    'payment_status': 'paymentStatus',
     'receipt': 'receipt',
     'member_type': 'memberType',
     'internal_role': 'internalRole',
@@ -748,25 +749,32 @@ let lastSaveError = null;
   // ============================================================
   
   function quoteStatus(memberId) {
-    const payments = list('payments', { filter: { memberId: memberId } });
+    const payments = list('payments', { filter: { memberId: memberId } })
+      .sort((a, b) => String(b.year || '').localeCompare(String(a.year || '')) || String(a.dueDate || '').localeCompare(String(b.dueDate || '')));
     const currentYear = new Date().getFullYear();
-    
-    let due = 0, paid = 0, overdue = 0;
-    payments?.forEach(p => {
-      due += Number(p.amountDue) || 0;
-      paid += Number(p.amountPaid) || 0;
-      if (p.dueDate && new Date(p.dueDate) < new Date() && (Number(p.amountPaid) || 0) < (Number(p.amountDue) || 0)) {
-        overdue += (Number(p.amountDue) || 0) - (Number(p.amountPaid) || 0);
+    let due = 0, paid = 0, balance = 0, overdue = 0, unknown = 0;
+    payments.forEach(p => {
+      const amountDue = p.amountDue === null || p.amountDue === undefined ? null : Number(p.amountDue);
+      const amountPaid = Number(p.amountPaid) || 0;
+      const status = p.paymentStatus || 'Da verificare';
+      if (amountDue !== null) due += amountDue;
+      if (status === 'Da verificare') {
+        if (amountDue !== null) unknown += amountDue;
+        return;
+      }
+      if (status === 'Non dovuta') return;
+      paid += amountPaid;
+      const remaining = Math.max(0, (amountDue || 0) - amountPaid);
+      balance += remaining;
+      if (['In attesa', 'Parzialmente pagata'].includes(status) && p.dueDate && new Date(p.dueDate + 'T00:00:00') < new Date(new Date().toDateString())) {
+        overdue += remaining;
       }
     });
-    
+    const open = payments.filter(p => ['In attesa', 'Parzialmente pagata'].includes(p.paymentStatus || 'Da verificare'));
     return {
-      due: due,
-      paid: paid,
-      balance: due - paid,
-      overdue: overdue,
-      currentYearDue: payments?.filter(p => p.year === currentYear).reduce((s, p) => s + (Number(p.amountDue) || 0), 0) || 0,
-      currentYearPaid: payments?.filter(p => p.year === currentYear).reduce((s, p) => s + (Number(p.amountPaid) || 0), 0) || 0
+      rows: payments, open, due, paid, balance, overdue, unknown,
+      currentYearDue: payments.filter(p => Number(p.year) === currentYear && p.paymentStatus !== 'Non dovuta').reduce((s, p) => s + (Number(p.amountDue) || 0), 0),
+      currentYearPaid: payments.filter(p => Number(p.year) === currentYear && ['Pagata', 'Parzialmente pagata'].includes(p.paymentStatus)).reduce((s, p) => s + (Number(p.amountPaid) || 0), 0)
     };
   }
 
