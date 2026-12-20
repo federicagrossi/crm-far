@@ -659,6 +659,10 @@ let lastSaveError = null;
 
     // Converte risposta snake_case -> camelCase per cache
     const camelData = toCamelCase(data);
+    if (entity === 'documents' && current.storagePath && changes.storagePath && current.storagePath !== changes.storagePath) {
+      const { error: oldFileError } = await supabase.storage.from('crm-documents').remove([current.storagePath]);
+      if (oldFileError) console.warn('[API] Vecchio allegato da ripulire:', oldFileError.message);
+    }
     
     // Aggiorna cache immediatamente
     const cache = getEntityCache(entity);
@@ -720,8 +724,13 @@ let lastSaveError = null;
       throw new Error('Gli utenti si gestiscono solo con inviti nel pannello Supabase (Auth).');
     }
 
+    const existing = find(entity, id);
     const { error } = await supabase.from(dbEntity(entity)).delete().eq('id', id);
     if (error) { lastSaveError = error; throw new Error(`Remove ${entity}: ${error.message}`); }
+    if (entity === 'documents' && existing?.storagePath) {
+      const { error: storageError } = await supabase.storage.from('crm-documents').remove([existing.storagePath]);
+      if (storageError) console.warn('[API] Documento eliminato ma file Storage da ripulire:', storageError.message);
+    }
 
     // Rimuovi da cache
     const cache = getEntityCache(entity);
