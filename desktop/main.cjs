@@ -1,5 +1,6 @@
 const { app, BrowserWindow, shell } = require("electron");
 const path = require("node:path");
+const { fileURLToPath } = require("node:url");
 
 const INDEX_FILE = path.join(__dirname, "..", "app", "index.html");
 
@@ -50,7 +51,7 @@ function createWindow() {
 
     const isAppDocument =
       destination.protocol === "file:" &&
-      path.resolve(decodeURIComponent(destination.pathname)) === path.resolve(INDEX_FILE);
+      path.resolve(fileURLToPath(destination)) === path.resolve(INDEX_FILE);
 
     if (!isAppDocument) {
       event.preventDefault();
