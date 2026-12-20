@@ -273,10 +273,14 @@ let lastSaveError = null;
           db: { schema: 'public' }
         });
 
-        // Listener cambiamento stato auth
+        // Listener auth: non svuotare la cache ai normali rinnovi del token.
+        // Supabase emette TOKEN_REFRESHED periodicamente; cancellare la cache a ogni evento
+        // lasciava le schermate vuote perché il preload iniziale non veniva ripetuto.
         supabase.auth.onAuthStateChange(async (event, session) => {
           if (event === 'PASSWORD_RECOVERY') passwordRecoveryMode = true;
+          const previousUserId = currentUser?.id ?? null;
           currentUser = session?.user ?? null;
+          const currentUserId = currentUser?.id ?? null;
           if (currentUser) {
             const { data: profile } = await supabase
               .from('profiles')
@@ -287,11 +291,13 @@ let lastSaveError = null;
           } else {
             currentProfile = null;
           }
-          
-          // Invalida cache su cambio utente
-          clearCache();
-          
-          // Notifica callback
+          if (previousUserId !== currentUserId) {
+            clearCache();
+            if (isInitialized && currentUser) {
+              preloadPromise = null;
+              await preloadAllEntities();
+            }
+          }
           authStateCallbacks.forEach(cb => cb(event, session));
         });
 
@@ -532,6 +538,7 @@ let lastSaveError = null;
       localCache.clear();
       entityIndexes.clear();
       lastFetch.clear();
+      preloadPromise = null;
     }
   }
 

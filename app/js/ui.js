@@ -561,8 +561,10 @@
     const certainties=["Documentato","Ricostruito","Da verificare"];
     return rows.map(r=>{
       const kind=normalizeContactKind(r.kind), name=String(r.name||"").trim(), email=String(r.email||"").trim().toLowerCase();
-      const memberType=String(r.memberType||"Socio ordinario").trim(), memberStatus=String(r.memberStatus||"Attivo").trim();
+      const memberType=String(r.memberType||"Socio ordinario").trim();
       const paymentType=String(r.paymentType||"Ordinaria").trim(), paymentStatus=String(r.paymentStatus||"Da verificare").trim();
+      // Lo stato associativo segue la situazione amministrativa della quota corrente.
+      const memberStatus=paymentStatus==="Da verificare"?"Non rinnovato":paymentStatus==="In attesa"?"Da verificare":String(r.memberStatus||"Attivo").trim();
       const certainty=String(r.certainty||"Da verificare").trim();
       const joinDate=parseImportDate(r.joinDate), dueDate=parseImportDate(r.dueDate), paidDate=parseImportDate(r.paidDate);
       const amountDue=parseImportMoney(r.amountDue), amountPaid=parseImportMoney(r.amountPaid);
