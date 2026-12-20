@@ -261,7 +261,6 @@
         f("linkedId", "Collegato a (scheda)", "ref-dynamic", { full: true }),
         f("access", "Accesso", "select", { options: "access" }),
         f("uploadDate", "Data", "date"),
-        f("fileData", "Contenuto file (base64)", "hidden"),
         f("fileName", "File allegato", "file"),
         f("notes", "Note", "textarea", { full: true })
       ],
