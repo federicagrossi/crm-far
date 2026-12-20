@@ -179,7 +179,14 @@ let lastSaveError = null;
     'doc_type': 'docType',
     'access_level': 'accessLevel',
     'tags_text': 'tagsText',
-    'file_data': 'fileData'
+    'file_data': 'fileData',
+    'entity_type': 'entityType',
+    'field_key': 'fieldKey',
+    'field_type': 'fieldType',
+    'full_width': 'fullWidth',
+    'sort_order': 'sortOrder',
+    'is_custom': 'isCustom',
+    'record_id': 'recordId'
   };
 
   const CAMEL_TO_SNAKE = Object.fromEntries(
