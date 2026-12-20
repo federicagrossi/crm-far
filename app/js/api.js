@@ -881,7 +881,7 @@ let lastSaveError = null;
     await init();
     
     const { linkedType, linkedId } = options;
-    const folder = linkedType ? `${linkedType}/${linkedId}` : 'general';
+    const folder = linkedType && linkedId ? `${linkedType}/${linkedId}` : 'general';
     const fileName = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
     const path = `${folder}/${fileName}`;
     
@@ -915,6 +915,15 @@ let lastSaveError = null;
       .from('crm-documents')
       .remove([storagePath]);
     if (error) throw new Error(`Delete file: ${error.message}`);
+  }
+
+  async function createSignedFileUrl(storagePath) {
+    await init();
+    const { data, error } = await supabase.storage
+      .from('crm-documents')
+      .createSignedUrl(storagePath, 60);
+    if (error) throw new Error(`Download link: ${error.message}`);
+    return data.signedUrl;
   }
 
   function getPublicUrl(storagePath) {
@@ -953,7 +962,7 @@ let lastSaveError = null;
     list, find, create, update, remove, count, search,
     quoteStatus, engagementRecords, getDashboardStats,
     exportAll, importAll,
-    uploadFile, downloadFile, deleteFile, getPublicUrl,
+    uploadFile, downloadFile, deleteFile, createSignedFileUrl, getPublicUrl,
     rpc, subscribe,
     clearCache, invalidateCache,
     refreshEntityCache,
