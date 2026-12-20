@@ -94,9 +94,9 @@ Poi utente ri-configura al prossimo login.
 |--------|--------|
 | **Email** | `staff@fondazioneampioraggio.it` |
 | **Redirect to** | `https://crm-far.netlify.app/` |
-| **User Metadata (JSON)** | ```json { "role": "segreteria", "full_name": "Fondazione Ampioraggio" } ``` |
+| **User Metadata (JSON)** | ```json { "role": "segreteria", "full_name": "Fondazione Ampioraggio", "can_finance": true, "can_edit": true, "can_admin": false } ``` |
 
-L'account del Direttore verrà aggiunto successivamente, su richiesta.
+L'account del Direttore verrà aggiunto successivamente, su richiesta. Il flag `can_finance: true` è necessario affinché la Segreteria possa gestire quote e pagamenti.
 
 ### Flusso Primo Accesso (per entrambi)
 1. Ricevono email: "You've been invited to crm-far"
