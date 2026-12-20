@@ -882,6 +882,7 @@
       if (!el) return;
       if (f.type === "file") { const fn = form.querySelector('[name="fileName"]'); if (fn) data.fileName = fn.value; return; }
       if (f.type === "number" || f.type === "currency" || f.type === "percent") data[f.key] = el.value === "" ? 0 : Number(el.value);
+      else if (f.type === "select") data[f.key] = el.value === "" ? null : el.value;
       else data[f.key] = el.value;
     });
     if (type === "users") {
