@@ -79,7 +79,7 @@
       intro: "La posizione associativa (regolarità amministrativa) è distinta dalla partecipazione attiva: usa le attività e i risultati per documentare il contributo nel tempo.",
       fields: [
         f("contactId", "Contatto (persona o organizzazione)", "ref", { ref: "contacts", required: true }),
-        f("memberType", "Tipologia di socio", "select", { options: "memberType" }),
+        f("memberType", "Tipologia di socio", "select", { options: "memberType", required: true }),
         f("joinDate", "Data di adesione", "date"),
         f("status", "Stato associativo", "select", { options: "memberStatus" }),
         f("internalRole", "Deleghe e incarichi", "text"),
@@ -94,9 +94,9 @@
       intro: "Registra quote ordinarie e straordinarie, scadenze e più versamenti parziali per la stessa quota (una riga per versamento).",
       fields: [
         f("memberId", "Socio", "ref", { ref: "members", required: true, sensitive: true }),
-        f("year", "Anno di competenza", "number", { sensitive: true }),
+        f("year", "Anno di competenza", "number", { sensitive: true, required: true }),
         f("type", "Tipo di quota", "select", { options: "quoteType", sensitive: true }),
-        f("amountDue", "Importo dovuto (€)", "currency", { sensitive: true }),
+        f("amountDue", "Importo dovuto (€)", "currency", { sensitive: true, required: true }),
         f("amountPaid", "Importo versato in questa riga (€)", "currency", { sensitive: true }),
         f("dueDate", "Scadenza", "date", { sensitive: true }),
         f("paidDate", "Data del versamento", "date", { sensitive: true }),
