@@ -615,12 +615,12 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public, auth
-AS $
+AS $$
     SELECT COALESCE(
         (SELECT p.role FROM public.profiles AS p WHERE p.id = auth.uid() AND p.active),
         'collaboratore'::public.user_role
     );
-$;
+$$;
 
 -- Verifica se l'utente corrente ha almeno il ruolo richiesto
 -- Gerarchia: direttore > segreteria > collaboratore
@@ -651,9 +651,9 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public, auth
-AS $
+AS $$
     SELECT p.can_edit FROM public.profiles AS p WHERE p.id = auth.uid() AND p.active;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.can_finance()
 RETURNS boolean
@@ -661,9 +661,9 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public, auth
-AS $
+AS $$
     SELECT p.can_finance FROM public.profiles AS p WHERE p.id = auth.uid() AND p.active;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.can_admin()
 RETURNS boolean
@@ -671,9 +671,9 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public, auth
-AS $
+AS $$
     SELECT p.can_admin FROM public.profiles AS p WHERE p.id = auth.uid() AND p.active;
-$;
+$$;
 
 -- ============================================================
 -- POLICY: PROFILES (utenti) - Solo Direttore gestisce utenti
@@ -891,7 +891,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public, auth
-AS $
+AS $$
 DECLARE
     v_user_id uuid := auth.uid();
     v_user_email citext;
