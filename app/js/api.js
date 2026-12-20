@@ -337,8 +337,24 @@ let lastSaveError = null;
   // ============================================================
   async function login(email, password) {
     await init();
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) throw new Error(error.message);
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const { data, error } = await supabase.auth.signInWithPassword({ email: normalizedEmail, password });
+    if (error) throw new Error('Email o password non corretti.');
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', data.user.id)
+      .single();
+    if (profileError || !profile || profile.active === false) {
+      await supabase.auth.signOut();
+      currentUser = null;
+      currentProfile = null;
+      clearCache();
+      throw new Error('Account non attivo o profilo non configurato. Contatta l’amministrazione.');
+    }
+    currentUser = data.user;
+    currentProfile = profile;
+    await preloadAllEntities();
     return data.user;
   }
 
