@@ -1884,7 +1884,7 @@
           : [];
         if (!label) { toast("Inserisci il nome del campo.", "err"); break; }
         if (fieldType === "select" && custom && !options.length) { toast("Inserisci almeno un’opzione per il campo a scelta.", "err"); break; }
-        const fieldKey = key || ("custom_" + label.toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"") + "_" + Store.uid().slice(0,6));
+        const fieldKey = key || ("custom_" + label.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"") + "_" + Store.uid().slice(0,6));
         const old = Store.getFieldDefinitions(type).find(d=>d.fieldKey===key) || {};
         try {
           await Store.saveFieldDefinition({
