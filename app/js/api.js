@@ -225,6 +225,7 @@ let lastSaveError = null;
     calls: ['status'],
     projects: ['kind','status'],
     events: ['type'],
+    results: ['attribution','category'],
     documents: ['type','access']
   };
 
