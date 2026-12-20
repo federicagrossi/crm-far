@@ -1,8 +1,10 @@
-const { app, BrowserWindow, shell } = require("electron");
+const { app, BrowserWindow, shell, dialog } = require("electron");
+const { autoUpdater } = require("electron-updater");
 const path = require("node:path");
 const { fileURLToPath } = require("node:url");
 
 const INDEX_FILE = path.join(__dirname, "..", "app", "index.html");
+let updateCheckStarted = false;
 
 function openExternal(url) {
   try {
@@ -62,8 +64,67 @@ function createWindow() {
   win.loadFile(INDEX_FILE);
 }
 
+function configureUpdates() {
+  if (!app.isPackaged || updateCheckStarted) return;
+  updateCheckStarted = true;
+
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on("update-available", async (info) => {
+    const choice = await dialog.showMessageBox({
+      type: "info",
+      title: "Aggiornamento disponibile",
+      message: `È disponibile la versione ${info.version} di CRM Fondazione Ampioraggio.`,
+      detail: "Vuoi scaricare l'aggiornamento adesso? Il programma resterà utilizzabile durante il download.",
+      buttons: ["Scarica aggiornamento", "Più tardi"],
+      defaultId: 0,
+      cancelId: 1
+    });
+
+    if (choice.response === 0) {
+      try {
+        await autoUpdater.downloadUpdate();
+      } catch {
+        dialog.showMessageBox({
+          type: "error",
+          title: "Download non riuscito",
+          message: "Non è stato possibile scaricare l'aggiornamento. Puoi riprovare al prossimo avvio."
+        });
+      }
+    }
+  });
+
+  autoUpdater.on("update-downloaded", async (info) => {
+    const choice = await dialog.showMessageBox({
+      type: "info",
+      title: "Aggiornamento pronto",
+      message: `La versione ${info.version} è stata scaricata.`,
+      detail: "Per completare l'aggiornamento, il CRM deve essere riavviato.",
+      buttons: ["Riavvia e aggiorna", "Più tardi"],
+      defaultId: 0,
+      cancelId: 1
+    });
+
+    if (choice.response === 0) autoUpdater.quitAndInstall();
+  });
+
+  autoUpdater.on("error", (error) => {
+    // Gli errori di verifica non devono impedire l'apertura o l'uso del CRM.
+    console.error("Verifica aggiornamenti non riuscita:", error.message);
+  });
+
+  const check = () => autoUpdater.checkForUpdates().catch((error) => {
+    console.error("Controllo aggiornamenti non riuscito:", error.message);
+  });
+
+  setTimeout(check, 5000);
+  setInterval(check, 6 * 60 * 60 * 1000);
+}
+
 app.whenReady().then(() => {
   createWindow();
+  configureUpdates();
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
