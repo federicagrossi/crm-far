@@ -925,7 +925,7 @@
   }
 
 
-  function fieldHTML(field, rec) {
+  function fieldHTML(field, rec, type) {
     const v = rec[field.key];
     const id = "f_" + field.key;
     let control;
@@ -938,8 +938,9 @@
         break;
       }
       case "hidden": control = '<input type="hidden" name="' + esc(field.key) + '" value="' + esc(v || "") + '">'; break;
-      case "file": control = '<input type="file" data-file-input="1" aria-label="' + esc(field.label) + '">' +
-        '<input type="text" name="fileName" value="' + esc(rec.fileName || "") + '" placeholder="Nome del file (compilato automaticamente)">'; break;
+      case "file": control = '<input type="file" data-file-input="1" aria-label="' + esc(field.label) + '"' + (field.key === "fileName" && type === "documents" && !rec.id ? " multiple" : "") + '>' +
+        '<input type="text" name="fileName" value="' + esc(rec.fileName || "") + '" placeholder="Nome del documento (facoltativo)">' +
+        (type === "documents" ? '<div class="small muted">Puoi selezionare più file. Massimo 10 MB per ciascun documento.</div>' : ""); break;
       case "ref-dynamic": {
         const src = { linkedId: "linkedType", fromId: "fromType", toId: "toType" }[field.key] || "";
         control = '<div class="ref-control">' + selectHTML(Object.assign({}, field, { ref: rec[src] || "" }), v, src) + quickCreateDynamicButton(field, src) + '</div>';
@@ -990,7 +991,7 @@
         '<form id="entity-form" data-type="' + esc(type) + '" data-id="' + esc(id || "") + '">' +
           '<div class="modal-body"><p id="form-error" class="form-error" style="display:none"></p>' +
             (sourceLocked ? '<p class="small muted">La scheda di partenza è già selezionata. Scegli soltanto la scheda da collegare.</p>' : '') +
-            '<div class="form-grid">' + fields.map((f) => fieldHTML(f, rec)).join("") + "</div></div>" +
+            '<div class="form-grid">' + fields.map((f) => fieldHTML(f, rec, type)).join("") + "</div></div>" +
           '<div class="modal-foot"><button type="button" class="btn" data-action="close-modal">Annulla</button>' +
             '<button type="submit" class="btn btn-primary">Salva</button></div>' +
         "</form></div></div>";
@@ -1101,14 +1102,55 @@
     if (btn) { btn.disabled = true; btn.textContent = "Salvataggio…"; }
     let uploadedStoragePath = null;
     try {
-      // Gli allegati vengono caricati nel bucket privato prima di salvare i metadati.
+      // Archivio documentale: ogni file selezionato diventa una scheda documento autonoma.
       const fileInput = form.querySelector('[data-file-input]');
-      const selectedFile = fileInput && fileInput.files ? fileInput.files[0] : null;
-      if (type === "documents" && selectedFile) {
-        const uploaded = await Api.uploadFile(selectedFile, {
-          linkedType: data.linkedType || null,
-          linkedId: data.linkedId || null
-        });
+      const selectedFiles = fileInput && fileInput.files ? Array.from(fileInput.files) : [];
+      if (type === "documents" && selectedFiles.length && !id) {
+        const maxFileSize = 10 * 1024 * 1024;
+        const tooLarge = selectedFiles.find(file => file.size > maxFileSize);
+        if (tooLarge) throw new Error("Il file " + tooLarge.name + " supera il limite di 10 MB.");
+        const uploadedFiles = [];
+        const createdRecords = [];
+        try {
+          for (const file of selectedFiles) {
+            const uploaded = await Api.uploadFile(file, {
+              linkedType: data.linkedType || null,
+              linkedId: data.linkedId || null
+            });
+            uploadedFiles.push(uploaded);
+          }
+          for (const uploaded of uploadedFiles) {
+            const documentData = Object.assign({}, data, {
+              name: selectedFiles.length === 1 && data.name ? data.name : uploaded.file_name,
+              fileName: uploaded.file_name,
+              fileSize: uploaded.file_size,
+              fileType: uploaded.file_type,
+              storagePath: uploaded.storage_path,
+              storageBucket: uploaded.storage_bucket
+            });
+            delete documentData.customFields;
+            const savedDocument = await Store.create("documents", documentData);
+            createdRecords.push(savedDocument);
+          }
+        } catch (uploadError) {
+          for (const record of createdRecords) {
+            try { await Store.remove("documents", record.id); } catch (_) {}
+          }
+          for (const uploaded of uploadedFiles) {
+            try { await Api.deleteFile(uploaded.storage_path); } catch (_) {}
+          }
+          throw uploadError;
+        }
+        closeModal();
+        render();
+        toast(selectedFiles.length + (selectedFiles.length === 1 ? " documento caricato." : " documenti caricati."), "ok");
+        return;
+      }
+      // In modifica è possibile sostituire l'allegato singolo senza perdere la scheda.
+      if (type === "documents" && id && selectedFiles.length) {
+        const file = selectedFiles[0];
+        if (file.size > 10 * 1024 * 1024) throw new Error("Il file supera il limite di 10 MB.");
+        const uploaded = await Api.uploadFile(file, { linkedType: data.linkedType || null, linkedId: data.linkedId || null });
         uploadedStoragePath = uploaded.storage_path;
         data.fileName = uploaded.file_name;
         data.fileSize = uploaded.file_size;
@@ -2018,19 +2060,17 @@
       renderReports("assemblea");
       return;
     }
-    if (t.dataset && t.dataset.fileInput && t.files && t.files[0]) {
-      const file = t.files[0];
-      if (file.size > 900000) { toast("File troppo grande per il salvataggio nel browser (limite circa 900 KB).", "err"); return; }
-      const reader = new FileReader();
-      reader.onload = function () {
-        const form = document.getElementById("entity-form");
-        if (!form) return;
-        const fd = form.querySelector('[name="fileData"]'); const fn = form.querySelector('[name="fileName"]');
-        if (fd) fd.value = String(reader.result);
-        if (fn) fn.value = file.name;
-        toast("File allegato: ricordati di salvare la scheda.", "ok");
-      };
-      reader.readAsDataURL(file);
+    if (t.dataset && t.dataset.fileInput && t.files && t.files.length) {
+      const files = Array.from(t.files);
+      const tooLarge = files.find(file => file.size > 10 * 1024 * 1024);
+      if (tooLarge) {
+        toast("Il file " + tooLarge.name + " supera il limite di 10 MB. Nessun file è stato caricato.", "err");
+        t.value = "";
+        return;
+      }
+      const nameInput = document.querySelector('#entity-form [name="fileName"]');
+      if (nameInput && files.length === 1 && !nameInput.value) nameInput.value = files[0].name;
+      toast(files.length + (files.length === 1 ? " file selezionato." : " file selezionati. Premi Salva per caricarli."), "ok");
       return;
     }
     if (t.matches && t.tagName === "SELECT" && document.querySelector('#entity-form select[data-ref-source="' + t.name + '"]')) refreshDynamicSelects();
