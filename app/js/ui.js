@@ -689,7 +689,10 @@
             cols.map((f, i) => "<td>" + cellHTML(f, rec, i === 0) + "</td>").join("") +
             (canNew || Store.canEdit() ? '<td class="row-actions">' +
               '<button class="btn btn-small" data-action="edit" data-type="' + esc(type) + '" data-id="' + esc(rec.id) + '">Modifica</button>' +
-              '<button class="btn btn-small btn-danger" data-action="del" data-type="' + esc(type) + '" data-id="' + esc(rec.id) + '">Elimina</button></td>' : "") +
+              (type === "documents" && Store.canAdmin()
+                ? '<button class="btn btn-small btn-danger document-trash-btn" data-action="del" data-type="documents" data-id="' + esc(rec.id) + '" aria-label="Elimina documento ' + esc(rec.name || rec.fileName || "") + '" title="Elimina documento"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/></svg></button>'
+                : '<button class="btn btn-small btn-danger" data-action="del" data-type="' + esc(type) + '" data-id="' + esc(rec.id) + '">Elimina</button>') +
+              '</td>' : "") +
             "</tr>";
         }).join("") + "</tbody></table></div>";
     }
@@ -800,9 +803,9 @@
 
     const docs = Store.list("documents").filter((d) => (d.linkedType === type && d.linkedId === id) || rel.some((r) => r.type === "documents" && r.id === d.id));
     extra += '<section class="panel"><div class="panel-head"><h2>Documenti</h2></div>' + (docs.length ?
-      '<div class="table-wrap"><table class="table"><thead><tr><th>Documento</th><th>Tipo</th><th>Data</th><th>Accesso</th></tr></thead><tbody>' +
-      docs.map((d) => '<tr><td><a href="' + hashPart(itemHref("documents", d.id)) + '">' + esc(d.name) + "</a></td><td>" + esc(d.type || "") +
-        '</td><td>' + Store.fmtDate(d.uploadDate) + "</td><td>" + esc(d.access || "") + "</td></tr>").join("") + "</tbody></table></div>"
+      '<div class="table-wrap"><table class="table"><thead><tr><th>Documento</th><th>Tipo</th><th>Data</th><th>Accesso</th>' + (Store.canAdmin() ? '<th></th>' : '') + '</tr></thead><tbody>' +
+      docs.map((d) => '<tr><td><a href="' + hashPart(itemHref("documents", d.id)) + '">' + esc(d.name || d.fileName || "Documento") + "</a></td><td>" + esc(d.type || "") +
+        '</td><td>' + Store.fmtDate(d.uploadDate) + "</td><td>" + esc(d.access || "") + (Store.canAdmin() ? '</td><td class="row-actions"><button class="btn btn-small btn-danger document-trash-btn" data-action="del" data-type="documents" data-id="' + esc(d.id) + '" aria-label="Elimina documento ' + esc(d.name || d.fileName || "") + '" title="Elimina documento"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/></svg></button></td>' : '</td>') + "</tr>").join("") + "</tbody></table></div>"
       : '<div class="empty small">Nessun documento associato a questa scheda.</div>') + "</section>";
 
     const acts = Store.activitiesFor(type, id);
@@ -1840,11 +1843,14 @@
       case "quote-new": openForm("payments", null, { memberId: el.dataset.id }); break;
       case "del": {
         const type = el.dataset.type, id = el.dataset.id;
-        confirmBox("Eliminare questa scheda? L’operazione non può essere annullata.", async function () {
+        const confirmMessage = type === "documents"
+          ? "Eliminare definitivamente questo documento e il relativo file dall’archivio? L’operazione non può essere annullata."
+          : "Eliminare questa scheda? L’operazione non può essere annullata.";
+        confirmBox(confirmMessage, async function () {
           try {
             await Api.remove(type, id);
             render();
-            toast("Scheda eliminata correttamente.", "ok");
+            toast(type === "documents" ? "Documento eliminato dall’archivio." : "Scheda eliminata correttamente.", "ok");
           } catch (err) {
             render();
             toast("Eliminazione non riuscita: " + (err && err.message ? err.message : err), "err");
