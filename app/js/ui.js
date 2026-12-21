@@ -689,8 +689,8 @@
             cols.map((f, i) => "<td>" + cellHTML(f, rec, i === 0) + "</td>").join("") +
             (canNew || Store.canEdit() ? '<td class="row-actions">' +
               '<button class="btn btn-small" data-action="edit" data-type="' + esc(type) + '" data-id="' + esc(rec.id) + '">Modifica</button>' +
-              (type === "documents" && Store.canAdmin()
-                ? '<button class="btn btn-small btn-danger document-trash-btn" data-action="del" data-type="documents" data-id="' + esc(rec.id) + '" aria-label="Elimina documento ' + esc(rec.name || rec.fileName || "") + '" title="Elimina documento"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/></svg></button>'
+              (type === "documents"
+                ? (Store.canAdmin() ? '<button class="btn btn-small btn-danger document-trash-btn" data-action="del" data-type="documents" data-id="' + esc(rec.id) + '" aria-label="Elimina documento ' + esc(rec.name || rec.fileName || "") + '" title="Elimina documento"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/></svg></button>' : '')
                 : '<button class="btn btn-small btn-danger" data-action="del" data-type="' + esc(type) + '" data-id="' + esc(rec.id) + '">Elimina</button>') +
               '</td>' : "") +
             "</tr>";
