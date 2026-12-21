@@ -393,3 +393,11 @@ button,input,select,textarea{font:inherit}
 .document-trash-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:30px;padding:5px;margin-left:6px;vertical-align:middle}
 .document-trash-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .document-trash-btn:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+
+
+/* Schermata neutra durante il ripristino della sessione: non mostra il login prima di sapere se esiste una sessione valida. */
+.startup-screen{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px;text-align:center;background:var(--bg,#f5f6f8);color:var(--text,#263238)}
+.startup-mark{width:48px;height:48px;display:grid;place-items:center;border-radius:12px;background:var(--primary,#315b72);color:#fff;font-size:25px;font-weight:700;margin-bottom:16px}
+.startup-title{font-size:20px;font-weight:700}
+.startup-subtitle,.startup-status{margin-top:7px;color:var(--muted,#687780);font-size:13px}
+.startup-status{margin-top:22px}
