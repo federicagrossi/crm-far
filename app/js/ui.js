@@ -925,7 +925,7 @@
   }
 
 
-  function fieldHTML(field, rec) {
+  function fieldHTML(field, rec, type) {
     const v = rec[field.key];
     const id = "f_" + field.key;
     let control;
@@ -991,7 +991,7 @@
         '<form id="entity-form" data-type="' + esc(type) + '" data-id="' + esc(id || "") + '">' +
           '<div class="modal-body"><p id="form-error" class="form-error" style="display:none"></p>' +
             (sourceLocked ? '<p class="small muted">La scheda di partenza è già selezionata. Scegli soltanto la scheda da collegare.</p>' : '') +
-            '<div class="form-grid">' + fields.map((f) => fieldHTML(f, rec)).join("") + "</div></div>" +
+            '<div class="form-grid">' + fields.map((f) => fieldHTML(f, rec, type)).join("") + "</div></div>" +
           '<div class="modal-foot"><button type="button" class="btn" data-action="close-modal">Annulla</button>' +
             '<button type="submit" class="btn btn-primary">Salva</button></div>' +
         "</form></div></div>";
