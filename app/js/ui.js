@@ -154,7 +154,10 @@
     }
   }
 
+  let appReady = false;
+
   function render() {
+    if (!appReady) return;
     applyCustomLabels();
     route = parseHash();
     if (window.Api && Api.isPasswordRecovery()) { renderPasswordRecovery(); return; }
@@ -2152,10 +2155,12 @@
     window.addEventListener("hashchange", render);
     if (!location.hash) location.hash = "#/";
     const root = document.getElementById("root");
-    if (root) root.innerHTML = '<div class="login-wrap"><div class="login-card">Connessione sicura in corso…</div></div>';
-    Store.init().then(render).catch(function (err) {
+    if (root) root.innerHTML = '<div class="startup-screen"><div class="startup-mark">A</div><div class="startup-title">Fondazione Ampioraggio</div><div class="startup-subtitle">CRM · memoria organizzativa e relazionale</div><div class="startup-status">Ripristino della sessione in corso…</div></div>';
+    appReady = false;
+    Store.init().then(function () { appReady = true; render(); }).catch(function (err) {
       console.error("[CRM] Inizializzazione non riuscita:", err);
-      if (root) root.innerHTML = '<div class="login-wrap"><div class="login-card"><h1>Connessione non disponibile</h1><p>Non è stato possibile collegarsi al servizio dati. Riprova tra poco.</p></div></div>';
+      appReady = true;
+      if (root) root.innerHTML = '<div class="startup-screen"><div class="startup-mark">A</div><div class="startup-title">Connessione non disponibile</div><div class="startup-status">Non è stato possibile collegarsi al servizio dati. Riprova tra poco.</div></div>';
     });
   }
 
