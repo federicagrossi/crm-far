@@ -387,3 +387,9 @@ button,input,select,textarea{font:inherit}
 .managed-archived summary{cursor:pointer;font-weight:600;font-size:13px}
 .managed-archived .managed-field-row{padding-left:0;padding-right:0}
 @media(max-width:640px){.field-manager-toolbar label{min-width:100%;max-width:none}.field-manager-toolbar>.btn{width:100%}.managed-field-row{align-items:flex-start;flex-direction:column}.managed-field-actions{width:100%}.managed-field-actions .btn{flex:1}}
+
+
+/* Archivio documentale: azione cestino coerente con i pulsanti compatti del CRM */
+.document-trash-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:30px;padding:5px;margin-left:6px;vertical-align:middle}
+.document-trash-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.document-trash-btn:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
