@@ -46,7 +46,7 @@ async function authenticatedUser(req: Request) {
   const auth = req.headers.get("Authorization") || "";
   if (!auth.startsWith("Bearer ")) throw new Error("Autenticazione CRM richiesta.");
   const response = await fetch(`${supabaseUrl()}/auth/v1/user`, {
-    headers: { apikey: requiredEnv("SUPABASE_ANON_KEY"), Authorization: auth },
+    headers: { apikey: (Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || requiredEnv("SUPABASE_ANON_KEY")), Authorization: auth },
   });
   if (!response.ok) throw new Error("Sessione CRM non valida o scaduta.");
   return await response.json();
