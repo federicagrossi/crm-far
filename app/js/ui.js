@@ -655,7 +655,7 @@
     const filters=Array.from(document.querySelectorAll(".list-filter")).filter(f=>f.value!=="");
     const rows=Array.from(body.querySelectorAll("tr"));
     rows.forEach(tr=>{let data={};try{data=JSON.parse(tr.dataset.filters||"{}");}catch(_){} tr.hidden=filters.some(f=>String(data[f.dataset.filterKey]??"")!==f.value);});
-    if(sort){const [key,direction]=sort.value.split(":");rows.sort((a,b)=>{const av=key==="name"?(a.dataset.sortName||""):(a.dataset["sort"+key.charAt(0).toUpperCase()+key.slice(1)]||"");const bv=key==="name"?(b.dataset.sortName||""):(b.dataset["sort"+key.charAt(0).toUpperCase()+key.slice(1)]||"");const cmp=key==="name"?av.localeCompare(bv,"it",{sensitivity:"base"}):av.localeCompare(bv);return direction==="desc"?-cmp:cmp;});rows.forEach(tr=>body.appendChild(tr));}
+    if(sort){const [key,direction]=sort.value.split(":");rows.sort((a,b)=>{const av=key==="name"?(a.dataset.sortName||""):(a.dataset["sort"+key.charAt(0).toUpperCase()+key.slice(1)]||"");const bv=key==="name"?(b.dataset.sortName||""):(b.dataset["sort"+key.charAt(0).toUpperCase()+key.slice(1)]||"");let cmp=0;if(key==="name"){cmp=av.localeCompare(bv,"it",{sensitivity:"base",numeric:true});}else{const at=av?Date.parse(av):NaN,bt=bv?Date.parse(bv):NaN;if(Number.isFinite(at)&&Number.isFinite(bt))cmp=at-bt;else if(Number.isFinite(at))cmp=-1;else if(Number.isFinite(bt))cmp=1;else cmp=av.localeCompare(bv,"it",{numeric:true});}return direction==="desc"?-cmp:cmp;});rows.forEach(tr=>body.appendChild(tr));}
     const count=document.getElementById("filter-count");if(count)count.textContent=rows.filter(tr=>!tr.hidden).length+" di "+rows.length+" elementi";
   }
 
@@ -686,7 +686,8 @@
           rec.__type = type;
           const filterData = {};
           fields.forEach(f => { const value=rec[f.key]; filterData[f.key]=f.type==="ref"?(value?Store.labelFor(f.ref,value):""):String(value===null||value===undefined?"":value); });
-          const nameValue=rec.name||rec.title||"";
+          const nameField = fields.find(f => f.key === "name" || f.key === "title");
+          const nameValue = nameField ? rec[nameField.key] : (type === "members" ? Store.labelFor("contacts", rec.contactId) : (cols[0] ? (cols[0].type === "ref" ? Store.labelFor(cols[0].ref, rec[cols[0].key]) : rec[cols[0].key]) : ""));
           const dateData=fields.filter(f=>f.type==="date").map(f=>' data-sort-'+esc(f.key.replace(/[A-Z]/g,m=>"-"+m.toLowerCase()))+'="'+esc(rec[f.key]||"")+'"').join("");
           return '<tr class="filter-row" data-search="' + esc(search) + '" data-filters="' + esc(JSON.stringify(filterData)) + '" data-sort-name="' + esc(String(nameValue).toLocaleLowerCase("it")) + '"' + dateData + '>' +
             cols.map((f, i) => "<td>" + cellHTML(f, rec, i === 0) + "</td>").join("") +
