@@ -1049,10 +1049,15 @@ let lastSaveError = null;
   // ============================================================
   async function uploadFile(file, options = {}) {
     await init();
+    const maxFileSize = 10 * 1024 * 1024;
+    if (!file || !Number.isFinite(file.size)) throw new Error('File non valido.');
+    if (file.size > maxFileSize) throw new Error(`Il file supera il limite di 10 MB: ${file.name}`);
     
     const { linkedType, linkedId } = options;
     const folder = linkedType && linkedId ? `${linkedType}/${linkedId}` : 'general';
-    const fileName = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const uniqueId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const fileName = `${uniqueId}_${safeName}`;
     const path = `${folder}/${fileName}`;
     
     const { data, error } = await supabase.storage
