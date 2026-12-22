@@ -1708,6 +1708,7 @@
         '<section class="panel"><div class="panel-head"><h2>Nomi di menu e sezioni</h2></div><div class="panel-body"><p class="small muted">Modifica le etichette del menu e i titoli delle sezioni. Le modifiche sono condivise.</p><div class="settings-label-list">' + labelRows + '</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn btn-primary" data-action="save-labels">Salva nomi</button><button class="btn" data-action="reset-labels">Ripristina originali</button></div></div></section>' +
         '<section class="panel"><div class="panel-head"><h2>Categorie dei soci</h2></div><div class="panel-body"><p class="small muted">Modifica le categorie disponibili nelle schede dei soci.</p><textarea id="settings-member-types" rows="5">' + esc(mt) + '</textarea><div style="margin-top:10px"><button class="btn btn-primary" data-action="save-options">Salva categorie</button></div></div></section>' +
         '<section class="panel"><div class="panel-head"><h2>Copia di sicurezza e dati</h2></div><div class="panel-body"><p class="small muted">I dati del CRM sono salvati nel database condiviso. Scarica periodicamente una copia di sicurezza.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-action="export-json">Scarica copia di sicurezza</button><button class="btn" data-action="import-json">Ripristina da file</button><input id="import-file" type="file" accept="application/json,.json" style="display:none"></div><hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-danger" data-action="clear-demo">Rimuovi i dati di esempio</button><button class="btn btn-danger" data-action="reset-all">Ricomincia da zero</button></div></div></section>' +
+        '<section class="panel"><div class="panel-head"><h2>Google Drive</h2></div><div class="panel-body"><p class="small muted">Collega l’account Google della Fondazione per abilitare l’integrazione con Drive. L’autorizzazione si apre nel browser e le credenziali restano protette nel backend.</p><button class="btn btn-primary" data-action="google-drive-connect">Collega Google Drive</button></div></section>' +
         '<section class="panel"><div class="panel-head"><h2>Come funziona</h2></div><div class="panel-body small"><p>Il CRM utilizza un database condiviso Supabase e richiede una connessione internet. Le modifiche vengono sincronizzate con il database.</p><p>Ogni utente accede con il proprio account. I permessi sono applicati anche dal database.</p></div></section>' +
       '</div>');
   }
@@ -1764,6 +1765,19 @@
       closeModal(); return;
     }
     switch (a) {
+      case "google-drive-connect":
+        el.disabled = true;
+        el.textContent = "Apertura autorizzazione…";
+        try {
+          await Api.startGoogleDriveOAuth();
+          toast("Si è aperta la pagina Google. Completa l’autorizzazione con l’account della Fondazione.");
+        } catch (err) {
+          toast(err.message || "Collegamento Google Drive non riuscito.", "err");
+        } finally {
+          el.disabled = false;
+          el.textContent = "Collega Google Drive";
+        }
+        break;
       case "dashboard-refresh": renderDashboard(); toast("Cruscotto aggiornato."); break;
       case "dashboard-open-combined": {
         const root = document.getElementById("modal-root");

@@ -1130,8 +1130,31 @@ let lastSaveError = null;
   // ESPORTAZIONE API PUBBLICA
   // ============================================================
   // API ASINCRONA (nuovo codice)
+  async function startGoogleDriveOAuth() {
+    await init();
+    if (!supabase || !currentUser) throw new Error("Accedi al CRM prima di collegare Google Drive.");
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError || !sessionData?.session?.access_token) throw new Error("Sessione CRM non valida. Esci e accedi di nuovo.");
+    const response = await fetch(SUPABASE_URL + "/functions/v1/google-drive-oauth", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": SUPABASE_ANON_KEY,
+        "Authorization": "Bearer " + sessionData.session.access_token
+      },
+      body: JSON.stringify({ action: "start" })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.authorizationUrl) {
+      throw new Error(result.error || "Non è stato possibile avviare il collegamento Google Drive.");
+    }
+    window.open(result.authorizationUrl, "_blank", "noopener,noreferrer");
+    return true;
+  }
+
   window.Api = {
     init, login, logout, resetPassword, updatePassword, isPasswordRecovery,
+    startGoogleDriveOAuth,
     getCurrentUser, getCurrentProfile, isAuthenticated, onAuthStateChange,
     getRole, canFinance, canEdit, canAdmin, canSee, getVisibleFields,
     list, find, create, update, remove, count, search,
